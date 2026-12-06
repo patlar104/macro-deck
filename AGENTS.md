@@ -1,0 +1,38 @@
+# Macro Deck — Repository Rules
+
+Monorepo for **Macro Deck**, a local TLS-pinned WebSocket (`wss://`) hardware macro controller pairing a native macOS companion with a cross-platform Flutter mobile controller.
+
+## Layout
+
+- `protocol/schema/v1/` — Canonical JSON Schemas (`profile.schema.json`, `messages.schema.json`).
+- `protocol/fixtures/` — Shared built-in profiles decoded by both Swift and Dart test suites.
+- `apps/macos/` — Swift 6.0 / SwiftUI menu bar app (`MacroDeckApp`) and core library (`MacroDeckCore`).
+- `apps/mobile/` — Flutter / Dart (`^3.14.0`) controller using `material_ui` and `flutter_riverpod` (`^3.5.0`).
+- `docs/protocol.md` — Wire protocol, TLS pinning, Bonjour anchoring, and safety invariants.
+
+## Build & Test Commands
+
+Always use the root `Makefile` targets rather than raw `swift build` / `swift test`, because the `Makefile` isolates SwiftPM/Clang module caches inside `apps/macos/.build/` and passes `--disable-sandbox`:
+
+- `make macos-build` — Build `MacroDeckCore` and `MacroDeckApp`
+- `make macos-test` — Run macOS unit + loopback TLS `wss://` integration tests
+- `make mobile-test` — Run `flutter analyze && flutter test` in `apps/mobile`
+- `make mobile-ios` — Verify iOS simulator build (`--no-codesign`)
+
+## Non-Negotiable Security & Safety Invariants
+
+1. **Server-Side Action Resolution**: Mobile clients must **never** receive or transmit host action `bindings` (hotkeys, shell commands, AppleScripts). `DeckProfile.clientSanitized()` in `apps/macos/Sources/MacroDeckCore/Protocol/DeckModels.swift` must strip `bindings` before any `profile.activate` message is sent, and `control.event` messages carry only widget/event IDs and input telemetry.
+2. **Modifier Key Safety**: On client disconnect, heartbeat timeout, or `profile.activate`, the macOS host must release all held modifier keys (`keyUp`) tracked for that client.
+3. **TLS Pinning & Zero Keychain Prompts**: Host certificates use locally generated self-signed ECDSA P-256 identities (`TLSIdentityManager`) without macOS Keychain prompts. Pairing URIs pin the full 64-character lowercase SHA-256 DER fingerprint (`fp`), use single-use 120s pairing codes, and advertise Bonjour `_macrodeck._tcp` with TXT keys `id`, `v`, and 16-char `fp` prefix.
+
+## Platform Conventions
+
+- **macOS (`apps/macos`)**: Swift 6.0 (`macOS 14+`) with strict `Sendable` concurrency. Keep business logic, networking, security, and models in `MacroDeckCore`; keep SwiftUI views/editors in `MacroDeckApp`.
+- **Mobile (`apps/mobile`)**: Import `package:material_ui/material_ui.dart` (not `package:flutter/material.dart`) to match the existing app. Trigger local `TactileEngine` haptics immediately (<5ms) before awaiting network I/O.
+- **Protocol Changes**: Whenever editing `protocol/schema/v1/`, `protocol/fixtures/`, wire messages, widget/action types, or haptic profiles, use the `protocol-sync` skill (`.agents/skills/protocol-sync/SKILL.md`) to keep schemas, fixtures, Swift models, Dart models, `icon_mapper.dart`, and both test suites in sync. Note that `MacroDeckCoreTests.swift` and `widget_test.dart` list fixture filenames explicitly.
+
+## Git & Revert Safety
+
+- Before starting multi-file refactors or broad edits, check `git status` so uncommitted work isn't mixed with new changes; suggest a branch or checkpoint commit when the working tree already has unrelated edits.
+- Never run destructive Git commands (`git reset --hard`, `git checkout -- .`, `git clean -f`, `git push --force`) without explicit user confirmation.
+

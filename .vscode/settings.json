@@ -1,0 +1,10 @@
+{
+  "json.schemas": [
+    {
+      "fileMatch": [
+        "protocol/fixtures/*.json"
+      ],
+      "url": "./protocol/schema/v1/profile.schema.json"
+    }
+  ]
+}
