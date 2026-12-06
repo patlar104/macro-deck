@@ -1,0 +1,30 @@
+services:
+  protocol:
+    build:
+      context: ./docker
+      dockerfile: ci.Dockerfile
+    read_only: true
+    network_mode: "none"
+    tmpfs:
+      - /tmp
+    volumes:
+      - .:/repo:ro
+
+  secrets:
+    # Pinned official multi-arch Gitleaks image (native linux/arm64 & linux/amd64)
+    image: ghcr.io/gitleaks/gitleaks:v8.30.1
+    working_dir: /repo
+    read_only: true
+    network_mode: "none"
+    tmpfs:
+      - /tmp
+    environment:
+      # Avoid git dubious-ownership errors on macOS bind mounts
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: "safe.directory"
+      GIT_CONFIG_VALUE_0: "*"
+    volumes:
+      # Standard clones keep .git inside '.'; linked git worktrees need the main .git dir mounted too
+      - .:/repo:ro
+    # Modern 'git' subcommand (replaces deprecated 'detect') + explicit fail-fast --config
+    command: ["git", "--config", "/repo/.gitleaks.toml", "--redact", "--verbose", "/repo"]

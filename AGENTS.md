@@ -18,6 +18,10 @@ Always use the root `Makefile` targets rather than raw `swift build` / `swift te
 - `make macos-test` — Run macOS unit + loopback TLS `wss://` integration tests
 - `make mobile-test` — Run `flutter analyze && flutter test` in `apps/mobile`
 - `make mobile-ios` — Verify iOS simulator build (`--no-codesign`)
+- `make protocol-check` — Run protocol/fixture validator (plus `check-jsonschema` if installed)
+- `make ci` — Run full local CI suite (`protocol-check`, optional `secrets-check`, `macos-build`, `macos-test`, `mobile-test`)
+- `make docker-checks` — Run protocol/metaschema (`check-jsonschema`) and secret scan (`gitleaks`) in read-only Docker containers
+- `make ci-docker` — Run `docker-checks` in Docker plus native `macos-build`, `macos-test`, and `mobile-test`
 
 ## Non-Negotiable Security & Safety Invariants
 

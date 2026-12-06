@@ -4,7 +4,7 @@
 Checks:
   1. Valid JSON syntax for all files under protocol/schema/v1/ and protocol/fixtures/.
   2. Structural validation of protocol/fixtures/*.json against profile.schema.json.
-  3. Grid geometry invariants: unique widget IDs, bounds within grid, no overlapping cells.
+  3. Grid geometry invariants: unique widget IDs, positive spans, bounds within grid, no overlapping cells.
   4. Cross-repo drift warnings (exit non-zero with --strict):
      - Fixture files missing from MacroDeckCoreTests.swift or widget_test.dart
      - Icon tokens used in fixtures that are not mapped in icon_mapper.dart
@@ -28,15 +28,55 @@ def find_repo_root(start: Path) -> Path:
     raise FileNotFoundError("Could not locate repo root containing protocol/schema/v1/profile.schema.json")
 
 
-def resolve_ref(root_schema: dict[str, Any], ref: str) -> dict[str, Any]:
-    if not ref.startswith("#/"):
+def load_json_object(path: Path, rel: str, errors: list[str]) -> dict[str, Any] | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        errors.append(f"{rel}: unreadable or invalid JSON ({exc})")
+        return None
+    if not isinstance(data, dict):
+        errors.append(f"{rel}: top-level JSON must be an object")
+        return None
+    return data
+
+
+def read_text_safe(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def resolve_ref(
+    schemas: dict[str, dict[str, Any]],
+    current_schema_name: str,
+    ref: str,
+) -> tuple[dict[str, Any], str]:
+    file_part, sep, pointer = ref.partition("#")
+    if sep:
+        target_name = file_part if file_part else current_schema_name
+    elif ref in schemas:
+        target_name = ref
+        pointer = ""
+    else:
         raise ValueError(f"Unsupported external $ref: {ref}")
-    node: Any = root_schema
-    for part in ref[2:].split("/"):
-        node = node[part]
+
+    if target_name not in schemas:
+        raise ValueError(f"Unknown schema file in $ref: {target_name}")
+
+    node: Any = schemas[target_name]
+    if pointer:
+        if not pointer.startswith("/"):
+            raise ValueError(f"Unsupported JSON pointer: {ref}")
+        for raw_part in pointer[1:].split("/"):
+            part = raw_part.replace("~1", "/").replace("~0", "~")
+            node = node[part]
+
     if not isinstance(node, dict):
         raise ValueError(f"$ref did not resolve to object: {ref}")
-    return node
+    return node, target_name
 
 
 def is_int(val: Any) -> bool:
@@ -50,16 +90,55 @@ def is_number(val: Any) -> bool:
 def validate_against_schema(
     value: Any,
     schema: dict[str, Any],
-    root_schema: dict[str, Any],
+    schemas: dict[str, dict[str, Any]],
+    current_schema_name: str,
     path: str,
     errors: list[str],
+    seen_refs: frozenset[str] = frozenset(),
 ) -> None:
     if "$ref" in schema:
-        try:
-            schema = resolve_ref(root_schema, schema["$ref"])
-        except (KeyError, ValueError, TypeError) as exc:
-            errors.append(f"{path}: broken schema $ref {schema['$ref']!r} ({exc})")
+        ref = schema["$ref"]
+        if not isinstance(ref, str):
+            errors.append(f"{path}: invalid non-string $ref {ref!r}")
             return
+        ref_key = f"{current_schema_name}:{ref}"
+        if ref_key in seen_refs:
+            errors.append(f"{path}: cyclic schema $ref {ref!r}")
+            return
+        try:
+            resolved, target_name = resolve_ref(schemas, current_schema_name, ref)
+        except (KeyError, ValueError, TypeError) as exc:
+            errors.append(f"{path}: broken schema $ref {ref!r} ({exc})")
+            return
+        validate_against_schema(
+            value, resolved, schemas, target_name, path, errors, seen_refs | {ref_key}
+        )
+        siblings = {k: v for k, v in schema.items() if k != "$ref"}
+        if siblings:
+            validate_against_schema(
+                value, siblings, schemas, current_schema_name, path, errors, seen_refs | {ref_key}
+            )
+        return
+
+    for subschema in schema.get("allOf", []):
+        if isinstance(subschema, dict):
+            validate_against_schema(value, subschema, schemas, current_schema_name, path, errors, seen_refs)
+
+    for kw in ("anyOf", "oneOf"):
+        branches = schema.get(kw)
+        if isinstance(branches, list):
+            matches = 0
+            for branch in branches:
+                if not isinstance(branch, dict):
+                    continue
+                branch_errors: list[str] = []
+                validate_against_schema(value, branch, schemas, current_schema_name, path, branch_errors, seen_refs)
+                if not branch_errors:
+                    matches += 1
+            if kw == "anyOf" and matches == 0:
+                errors.append(f"{path}: value does not match any branch in anyOf")
+            elif kw == "oneOf" and matches != 1:
+                errors.append(f"{path}: value matched {matches} branches in oneOf (expected exactly 1)")
 
     expected_type = schema.get("type")
     if expected_type == "object":
@@ -74,25 +153,41 @@ def validate_against_schema(
         for key, prop_val in value.items():
             child_path = f"{path}.{key}"
             if key in props:
-                validate_against_schema(prop_val, props[key], root_schema, child_path, errors)
+                validate_against_schema(
+                    prop_val, props[key], schemas, current_schema_name, child_path, errors, frozenset()
+                )
             elif addl is False:
                 errors.append(f"{child_path}: unexpected property (additionalProperties is false)")
             elif isinstance(addl, dict):
-                validate_against_schema(prop_val, addl, root_schema, child_path, errors)
+                validate_against_schema(
+                    prop_val, addl, schemas, current_schema_name, child_path, errors, frozenset()
+                )
     elif expected_type == "array":
         if not isinstance(value, list):
             errors.append(f"{path}: expected array, got {type(value).__name__}")
             return
+        if "minItems" in schema and len(value) < schema["minItems"]:
+            errors.append(f"{path}: array length {len(value)} < minItems {schema['minItems']}")
+        if "maxItems" in schema and len(value) > schema["maxItems"]:
+            errors.append(f"{path}: array length {len(value)} > maxItems {schema['maxItems']}")
+        if schema.get("uniqueItems"):
+            serialized = [json.dumps(item, sort_keys=True) for item in value]
+            if len(serialized) != len(set(serialized)):
+                errors.append(f"{path}: array items must be unique")
         item_schema = schema.get("items")
         if isinstance(item_schema, dict):
             for idx, item in enumerate(value):
-                validate_against_schema(item, item_schema, root_schema, f"{path}[{idx}]", errors)
+                validate_against_schema(
+                    item, item_schema, schemas, current_schema_name, f"{path}[{idx}]", errors, frozenset()
+                )
     elif expected_type == "string":
         if not isinstance(value, str):
             errors.append(f"{path}: expected string, got {type(value).__name__}")
             return
         if "minLength" in schema and len(value) < schema["minLength"]:
             errors.append(f"{path}: string length {len(value)} < minLength {schema['minLength']}")
+        if "maxLength" in schema and len(value) > schema["maxLength"]:
+            errors.append(f"{path}: string length {len(value)} > maxLength {schema['maxLength']}")
         if "pattern" in schema and re.search(schema["pattern"], value) is None:
             errors.append(f"{path}: '{value}' does not match pattern {schema['pattern']}")
     elif expected_type == "integer":
@@ -130,7 +225,7 @@ def validate_grid_geometry(profile: dict[str, Any], filename: str, errors: list[
 
     cols = grid.get("columns")
     rows = grid.get("rows")
-    if not is_int(cols) or not is_int(rows):
+    if not is_int(cols) or not is_int(rows) or cols <= 0 or rows <= 0:
         return
 
     seen_ids: set[str] = set()
@@ -152,6 +247,12 @@ def validate_grid_geometry(profile: dict[str, Any], filename: str, errors: list[
         if not all(is_int(v) for v in (col, row, col_span, row_span)):
             continue
 
+        if col_span <= 0 or row_span <= 0:
+            errors.append(
+                f"{filename}: widget '{wid}' has non-positive span (colSpan={col_span}, rowSpan={row_span})"
+            )
+            continue
+
         if col < 0 or row < 0 or col + col_span > cols or row + row_span > rows:
             errors.append(
                 f"{filename}: widget '{wid}' bounds (col={col}+{col_span}, row={row}+{row_span}) "
@@ -169,11 +270,11 @@ def validate_grid_geometry(profile: dict[str, Any], filename: str, errors: list[
                     occupied[(c, r)] = str(wid)
 
 
-def parse_mapped_icons(icon_mapper_path: Path) -> set[str]:
-    if not icon_mapper_path.is_file():
-        return set()
-    text = icon_mapper_path.read_text(encoding="utf-8")
-    return set(re.findall(r"case\s+'([^']+)'\s*:", text))
+def parse_mapped_icons(icon_mapper_path: Path) -> set[str] | None:
+    text = read_text_safe(icon_mapper_path)
+    if text is None:
+        return None
+    return set(re.findall(r"""case\s+['"]([^'"]+)['"]""", text))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -197,14 +298,10 @@ def main(argv: list[str] | None = None) -> int:
     # 1. Validate JSON syntax of all schema files
     schemas: dict[str, dict[str, Any]] = {}
     for schema_path in sorted(schema_dir.glob("*.json")):
-        try:
-            data = json.loads(schema_path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                errors.append(f"{schema_path.relative_to(repo_root)}: top-level JSON must be an object")
-            else:
-                schemas[schema_path.name] = data
-        except json.JSONDecodeError as exc:
-            errors.append(f"{schema_path.relative_to(repo_root)}: invalid JSON ({exc})")
+        rel = str(schema_path.relative_to(repo_root))
+        data = load_json_object(schema_path, rel, errors)
+        if data is not None:
+            schemas[schema_path.name] = data
 
     profile_schema = schemas.get("profile.schema.json")
     if profile_schema is None:
@@ -220,48 +317,54 @@ def main(argv: list[str] | None = None) -> int:
 
     for fixture_path in fixture_files:
         rel = str(fixture_path.relative_to(repo_root))
-        try:
-            profile = json.loads(fixture_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            errors.append(f"{rel}: invalid JSON ({exc})")
+        profile = load_json_object(fixture_path, rel, errors)
+        if profile is None:
             continue
 
         if profile_schema is not None:
-            validate_against_schema(profile, profile_schema, profile_schema, rel, errors)
+            validate_against_schema(profile, profile_schema, schemas, "profile.schema.json", rel, errors)
 
-        if isinstance(profile, dict):
-            validate_grid_geometry(profile, rel, errors)
-            loaded_profiles[fixture_path.name] = profile
-            pid = profile.get("id")
-            if isinstance(pid, str):
-                if pid in profile_ids:
-                    errors.append(f"{rel}: duplicate profile id '{pid}'")
-                profile_ids.add(pid)
+        validate_grid_geometry(profile, rel, errors)
+        loaded_profiles[fixture_path.name] = profile
+        pid = profile.get("id")
+        if isinstance(pid, str):
+            if pid in profile_ids:
+                errors.append(f"{rel}: duplicate profile id '{pid}'")
+            profile_ids.add(pid)
 
     # 3. Cross-repo drift warnings
-    mapped_icons = parse_mapped_icons(
-        repo_root / "apps" / "mobile" / "lib" / "features" / "deck" / "widgets" / "icon_mapper.dart"
-    )
-    swift_tests_path = repo_root / "apps" / "macos" / "Tests" / "MacroDeckCoreTests" / "MacroDeckCoreTests.swift"
-    dart_tests_path = repo_root / "apps" / "mobile" / "test" / "widget_test.dart"
-    swift_tests_text = swift_tests_path.read_text(encoding="utf-8") if swift_tests_path.is_file() else ""
-    dart_tests_text = dart_tests_path.read_text(encoding="utf-8") if dart_tests_path.is_file() else ""
+    icon_mapper_rel = "apps/mobile/lib/features/deck/widgets/icon_mapper.dart"
+    mapped_icons = parse_mapped_icons(repo_root / icon_mapper_rel)
+    if mapped_icons is None:
+        warnings.append(f"{icon_mapper_rel}: missing or unreadable")
+
+    swift_tests_rel = "apps/macos/Tests/MacroDeckCoreTests/MacroDeckCoreTests.swift"
+    dart_tests_rel = "apps/mobile/test/widget_test.dart"
+    swift_tests_text = read_text_safe(repo_root / swift_tests_rel)
+    dart_tests_text = read_text_safe(repo_root / dart_tests_rel)
+    if swift_tests_text is None:
+        warnings.append(f"{swift_tests_rel}: missing or unreadable")
+    if dart_tests_text is None:
+        warnings.append(f"{dart_tests_rel}: missing or unreadable")
 
     for filename, profile in loaded_profiles.items():
-        if swift_tests_text and f'"{filename}"' not in swift_tests_text:
+        exact_literal = re.compile(rf"""['"]{re.escape(filename)}['"]""")
+        if swift_tests_text is not None and not exact_literal.search(swift_tests_text):
             warnings.append(f"protocol/fixtures/{filename}: not listed in MacroDeckCoreTests.swift")
-        if dart_tests_text and f"'{filename}'" not in dart_tests_text and f'"{filename}"' not in dart_tests_text:
+        if dart_tests_text is not None and not exact_literal.search(dart_tests_text):
             warnings.append(f"protocol/fixtures/{filename}: not listed in apps/mobile/test/widget_test.dart")
 
-        if mapped_icons:
+        if mapped_icons is not None:
             profile_icon = profile.get("icon")
             if isinstance(profile_icon, str) and profile_icon not in mapped_icons:
                 warnings.append(
                     f"protocol/fixtures/{filename}: profile icon '{profile_icon}' is not mapped in icon_mapper.dart"
                 )
-            for widget in profile.get("widgets", []):
-                if not isinstance(widget, dict):
-                    continue
+
+        for widget in profile.get("widgets", []):
+            if not isinstance(widget, dict):
+                continue
+            if mapped_icons is not None:
                 style = widget.get("style")
                 if isinstance(style, dict):
                     w_icon = style.get("icon")
@@ -270,16 +373,16 @@ def main(argv: list[str] | None = None) -> int:
                             f"protocol/fixtures/{filename}: widget '{widget.get('id')}' icon '{w_icon}' "
                             "is not mapped in icon_mapper.dart"
                         )
-                bindings = widget.get("bindings")
-                if isinstance(bindings, dict):
-                    for event_name, action in bindings.items():
-                        if isinstance(action, dict) and action.get("type") == "switchProfile":
-                            target_id = action.get("profileId")
-                            if isinstance(target_id, str) and target_id not in profile_ids:
-                                warnings.append(
-                                    f"protocol/fixtures/{filename}: widget '{widget.get('id')}' "
-                                    f"binding '{event_name}' targets unknown profileId '{target_id}'"
-                                )
+            bindings = widget.get("bindings")
+            if isinstance(bindings, dict):
+                for event_name, action in bindings.items():
+                    if isinstance(action, dict) and action.get("type") == "switchProfile":
+                        target_id = action.get("profileId")
+                        if isinstance(target_id, str) and target_id not in profile_ids:
+                            warnings.append(
+                                f"protocol/fixtures/{filename}: widget '{widget.get('id')}' "
+                                f"binding '{event_name}' targets unknown profileId '{target_id}'"
+                            )
 
     if errors:
         print("Protocol validation FAILED:", file=sys.stderr)
