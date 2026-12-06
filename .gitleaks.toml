@@ -5,7 +5,7 @@ useDefault = true
 
 [[allowlists]]
 description = "Swift CryptoKit P256.Signing.PrivateKey type annotation is not a secret"
-regexTarget = "line"
+regexTarget = "secret"
 regexes = [
-  '''\blet\s+privateKey:\s*P256\.Signing\.PrivateKey\b''',
+  '''^P256\.Signing\.PrivateKey$''',
 ]

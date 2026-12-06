@@ -23,12 +23,18 @@ vp = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(vp)
 
 
+def _first_fixture(fixtures_dir: Path) -> Path:
+    fixtures = sorted(fixtures_dir.glob("*.json"))
+    assert fixtures, f"No fixture JSON files found in {fixtures_dir}"
+    return fixtures[0]
+
+
 class ValidateProtocolTests(unittest.TestCase):
     def test_switch_profile_runs_when_icon_mapper_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             shutil.copytree(REPO_ROOT / "protocol", root / "protocol")
-            fixture = root / "protocol" / "fixtures" / "default-desktop.json"
+            fixture = _first_fixture(root / "protocol" / "fixtures")
             data = json.loads(fixture.read_text(encoding="utf-8"))
             data["widgets"][0]["bindings"] = {
                 "press": {"type": "switchProfile", "profileId": "ghost-profile"}
@@ -126,12 +132,16 @@ class ValidateProtocolTests(unittest.TestCase):
             self.assertEqual(vp.parse_mapped_icons(icon_mapper), {"double.icon", "single.icon"})
 
             shutil.copytree(REPO_ROOT / "protocol", root / "protocol")
+            fixtures = sorted((root / "protocol" / "fixtures").glob("*.json"))
+            self.assertTrue(fixtures)
+            target = fixtures[0]
+            listed = [f"my_{target.name}"] + [p.name for p in fixtures[1:]]
             swift_tests = (
                 root / "apps" / "macos" / "Tests" / "MacroDeckCoreTests" / "MacroDeckCoreTests.swift"
             )
             swift_tests.parent.mkdir(parents=True)
             swift_tests.write_text(
-                'let expected = ["my_default-desktop.json", "media-control.json", "xcode-dev.json"]',
+                f"let expected = {json.dumps(listed)}",
                 encoding="utf-8",
             )
             proc = subprocess.run(
@@ -141,7 +151,7 @@ class ValidateProtocolTests(unittest.TestCase):
                 check=False,
             )
             self.assertIn(
-                "protocol/fixtures/default-desktop.json: not listed in MacroDeckCoreTests.swift",
+                f"protocol/fixtures/{target.name}: not listed in MacroDeckCoreTests.swift",
                 proc.stdout,
             )
 
@@ -181,23 +191,25 @@ class ProtocolPostEditHookTests(unittest.TestCase):
         self.assertEqual(out, {})
 
     def test_valid_protocol_edit_is_noop(self) -> None:
+        sample = _first_fixture(REPO_ROOT / "protocol" / "fixtures")
         out = self._run_hook(
             {
                 "toolCall": {
                     "name": "edit_file",
-                    "args": {"Path": str(REPO_ROOT / "protocol/fixtures/default-desktop.json")},
+                    "args": {"Path": str(sample)},
                 }
             }
         )
         self.assertEqual(out, {})
 
     def test_errored_tool_call_is_noop(self) -> None:
+        sample = _first_fixture(REPO_ROOT / "protocol" / "fixtures")
         out = self._run_hook(
             {
                 "error": "edit failed",
                 "toolCall": {
                     "name": "edit_file",
-                    "args": {"Path": str(REPO_ROOT / "protocol/fixtures/default-desktop.json")},
+                    "args": {"Path": str(sample)},
                 },
             }
         )
@@ -208,7 +220,7 @@ class ProtocolPostEditHookTests(unittest.TestCase):
             root = Path(tmp)
             shutil.copytree(REPO_ROOT / "protocol", root / "protocol")
             shutil.copytree(REPO_ROOT / ".agents", root / ".agents")
-            bad = root / "protocol" / "fixtures" / "default-desktop.json"
+            bad = _first_fixture(root / "protocol" / "fixtures")
             data = json.loads(bad.read_text(encoding="utf-8"))
             data["bogusKey"] = True
             bad.write_text(json.dumps(data), encoding="utf-8")
