@@ -1,0 +1,483 @@
+import CryptoKit
+import Foundation
+import MacroDeckCore
+import Security
+import XCTest
+
+final class MacroDeckCoreTests: XCTestCase {
+
+    // MARK: - 1. Shared Protocol Fixtures & Client Sanitization
+
+    func testSharedFixturesRoundTripAndSanitization() throws {
+        let fixturesDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // MacroDeckCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // macos
+            .deletingLastPathComponent() // apps
+            .deletingLastPathComponent() // macro-deck
+            .appendingPathComponent("protocol/fixtures", isDirectory: true)
+
+        let expectedFiles = ["default-desktop.json", "media-control.json", "xcode-dev.json"]
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+
+        for file in expectedFiles {
+            let url = fixturesDir.appendingPathComponent(file)
+            let data = try Data(contentsOf: url)
+            let profile = try decoder.decode(DeckProfile.self, from: data)
+            XCTAssertEqual(profile.schemaVersion, "1.0")
+            XCTAssertFalse(profile.widgets.isEmpty, "\(file) should define widgets")
+
+            // Round-trip encode/decode
+            let reencoded = try encoder.encode(profile)
+            let decodedAgain = try decoder.decode(DeckProfile.self, from: reencoded)
+            XCTAssertEqual(profile, decodedAgain)
+
+            // Verify clientSanitized strips all server-side action bindings
+            let sanitized = profile.clientSanitized()
+            XCTAssertTrue(sanitized.widgets.allSatisfy { $0.bindings == nil }, "\(file) bindings must be stripped for clients")
+        }
+    }
+
+    // MARK: - 2. TLS Identity Manager (Self-Signed Cert + Zero Keychain Prompts)
+
+    func testTLSIdentityPersistsFingerprintAcrossReloads() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macrodeck-tls-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let first = try TLSIdentityManager.loadOrCreate(in: tempDir, hostName: "TestMac")
+        XCTAssertEqual(first.fingerprintHex.count, 64)
+        let nwId1 = try first.makeNWIdentity()
+        XCTAssertNotNil(nwId1)
+
+        // Reload from same directory -> identical hostId & fingerprint
+        let second = try TLSIdentityManager.loadOrCreate(in: tempDir, hostName: "TestMac")
+        XCTAssertEqual(first.hostId, second.hostId)
+        XCTAssertEqual(first.fingerprintHex, second.fingerprintHex)
+        XCTAssertEqual(first.certificateDER, second.certificateDER)
+        let nwId2 = try second.makeNWIdentity()
+        XCTAssertNotNil(nwId2)
+    }
+
+    // MARK: - 3. Pairing Manager
+
+    func testPairingCodeExchangeExpiryAndRevocation() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macrodeck-pair-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let clock = MutableClock(now: Date(timeIntervalSince1970: 1_700_000_000))
+        let manager = PairingManager(storageDirectory: tempDir, nowProvider: { clock.now })
+
+        let code = await manager.generatePairingCode(ttlSeconds: 60)
+
+        // Wrong code rejected
+        let bad = await manager.exchangePairingCode(
+            AuthPairMessage(clientId: "c1", deviceName: "iPhone", platform: .ios, pairingCode: "wrong-code")
+        )
+        if case .error(let errCode, _) = bad {
+            XCTAssertEqual(errCode, .invalidCode)
+        } else {
+            XCTFail("Expected invalidCode error")
+        }
+
+        // Valid code succeeds and returns token
+        let ok = await manager.exchangePairingCode(
+            AuthPairMessage(clientId: "c1", deviceName: "iPhone", platform: .ios, pairingCode: code.code)
+        )
+        guard case .paired(let device) = ok else {
+            return XCTFail("Expected successful pairing")
+        }
+        XCTAssertFalse(device.deviceToken.isEmpty)
+
+        // Single-use: reusing the same code fails
+        let reuse = await manager.exchangePairingCode(
+            AuthPairMessage(clientId: "c2", deviceName: "iPad", platform: .ios, pairingCode: code.code)
+        )
+        if case .error(let errCode, _) = reuse {
+            XCTAssertEqual(errCode, .invalidCode)
+        } else {
+            XCTFail("Expected single-use code rejection")
+        }
+
+        // Returning hello authenticates
+        let authed = await manager.authenticate(
+            AuthHelloMessage(clientId: "c1", deviceName: "iPhone", platform: .ios, deviceToken: device.deviceToken)
+        )
+        XCTAssertEqual(authed?.clientId, "c1")
+
+        // Expiry check
+        let code2 = await manager.generatePairingCode(ttlSeconds: 30)
+        clock.advance(by: 31)
+        let expired = await manager.exchangePairingCode(
+            AuthPairMessage(clientId: "c2", deviceName: "Pixel", platform: .android, pairingCode: code2.code)
+        )
+        if case .error(let errCode, _) = expired {
+            XCTAssertEqual(errCode, .expiredCode)
+        } else {
+            XCTFail("Expected expiredCode error")
+        }
+
+        // Revocation invalidates token
+        await manager.revokeDevice(clientId: "c1")
+        let afterRevoke = await manager.authenticate(
+            AuthHelloMessage(clientId: "c1", deviceName: "iPhone", platform: .ios, deviceToken: device.deviceToken)
+        )
+        XCTAssertNil(afterRevoke)
+
+        // QR URI format check
+        let hostId = UUID()
+        let uri = PairingManager.makePairingURI(
+            hostId: hostId,
+            bonjourName: "Patrick's Mac",
+            hintHost: "192.168.1.42",
+            port: 9443,
+            fingerprintHex: String(repeating: "a", count: 64),
+            pairingCode: "XYZ123"
+        )
+        let comps = URLComponents(string: uri)
+        XCTAssertEqual(comps?.scheme, "macrodeck")
+        XCTAssertEqual(comps?.host, "pair")
+        let query = Dictionary(uniqueKeysWithValues: (comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(query["id"], hostId.uuidString)
+        XCTAssertEqual(query["bonjour"], "Patrick's Mac")
+        XCTAssertEqual(query["hint"], "192.168.1.42:9443")
+        XCTAssertEqual(query["code"], "XYZ123")
+    }
+
+    // MARK: - 4. Context Matcher Precedence
+
+    func testContextMatcherPrecedenceRules() {
+        let defaultProf = DeckProfile(id: "default", name: "Default", isDefault: true)
+        let xcodeBase = DeckProfile(
+            id: "xcode",
+            name: "Xcode",
+            matchRules: MatchRules(bundleIds: ["com.apple.dt.Xcode"], priority: 10)
+        )
+        let xcodeSwift = DeckProfile(
+            id: "xcode-swift",
+            name: "Xcode Swift",
+            matchRules: MatchRules(bundleIds: ["com.apple.dt.Xcode"], windowTitleRegex: "\\.swift$", priority: 5)
+        )
+        let profiles = [defaultProf, xcodeBase, xcodeSwift]
+
+        // Window title regex beats bundle-only even if bundle-only has higher priority
+        let swiftApp = ActiveAppInfo(bundleId: "com.apple.dt.Xcode", name: "Xcode", windowTitle: "DeckModels.swift")
+        XCTAssertEqual(ContextMatcher.match(activeApp: swiftApp, profiles: profiles)?.id, "xcode-swift")
+
+        // Non-matching title falls back to bundle-only
+        let storyboardApp = ActiveAppInfo(bundleId: "com.apple.dt.Xcode", name: "Xcode", windowTitle: "Main.storyboard")
+        XCTAssertEqual(ContextMatcher.match(activeApp: storyboardApp, profiles: profiles)?.id, "xcode")
+
+        // Unknown app falls back to default
+        let finder = ActiveAppInfo(bundleId: "com.apple.finder", name: "Finder")
+        XCTAssertEqual(ContextMatcher.match(activeApp: finder, profiles: profiles)?.id, "default")
+
+        // Pinned profile overrides everything
+        XCTAssertEqual(ContextMatcher.match(activeApp: swiftApp, profiles: profiles, pinnedProfileId: "default")?.id, "default")
+    }
+
+    // MARK: - 5. MediaKey Bit-Packing & Stuck Modifier Safety
+
+    func testMediaKeyData1BitPacking() {
+        XCTAssertEqual(MediaKeyExecutor.packData1(keyCode: 16, isKeyDown: true), (16 << 16) | 0x0A00)
+        XCTAssertEqual(MediaKeyExecutor.packData1(keyCode: 16, isKeyDown: false), (16 << 16) | 0x0B00)
+        XCTAssertEqual(MediaKeyExecutor.packData1(keyCode: 17, isKeyDown: true), (17 << 16) | 0x0A00)
+        XCTAssertEqual(MediaKeyExecutor.packData1(keyCode: 18, isKeyDown: false), (18 << 16) | 0x0B00)
+    }
+
+    func testHotkeyExecutorReleasesHeldModifiersOnDisconnectAndProfileSwitch() {
+        let sink = MockKeyEventSink()
+        let executor = HotkeyExecutor(sink: sink)
+
+        // Hold Shift for client A
+        executor.holdModifiers([.shift], clientId: "client-a")
+        XCTAssertEqual(executor.heldKeyCodes(for: "client-a"), [KeyCodeMapper.modifierKeyCode(for: .shift)])
+        XCTAssertEqual(sink.keyEvents.count, 1)
+        XCTAssertTrue(sink.keyEvents[0].isKeyDown)
+
+        // Tap ']' while Shift is held -> includes maskShift automatically
+        executor.tapHotkey(key: "]", modifiers: [.cmd], clientId: "client-a")
+        XCTAssertTrue(sink.keyEvents[1].flags.contains(.maskShift))
+        XCTAssertTrue(sink.keyEvents[1].flags.contains(.maskCommand))
+
+        // Simulate disconnect -> synthesizes keyUp for held Shift
+        executor.releaseAllHeldKeys(for: "client-a")
+        XCTAssertTrue(executor.heldKeyCodes(for: "client-a").isEmpty)
+        XCTAssertEqual(sink.keyEvents.last?.keyCode, KeyCodeMapper.modifierKeyCode(for: .shift))
+        XCTAssertEqual(sink.keyEvents.last?.isKeyDown, false)
+
+        // Hold Cmd for client B -> profile switch calls releaseAllHeldKeys()
+        executor.holdModifiers([.cmd], clientId: "client-b")
+        executor.releaseAllHeldKeys()
+        XCTAssertTrue(executor.heldKeyCodes(for: "client-b").isEmpty)
+        XCTAssertEqual(sink.keyEvents.last?.keyCode, KeyCodeMapper.modifierKeyCode(for: .cmd))
+        XCTAssertEqual(sink.keyEvents.last?.isKeyDown, false)
+    }
+
+    // MARK: - 6. ProfileStore Self-Write Echo Guard
+
+    func testProfileStoreSuppressesSelfWriteEchoAndDetectsExternalEdit() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macrodeck-store-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = try ProfileStore(profilesDirectory: tempDir)
+        let reloadCounter = LockedCounter()
+        store.onExternalReload = { _ in
+            reloadCounter.increment()
+        }
+
+        // Self-save via editor should NOT mark disk state as externally changed
+        var profile = try XCTUnwrap(store.allProfiles().first)
+        profile.name = "Edited In App"
+        try store.save(profile)
+
+        let changedAfterSelfSave = try store.reloadAllFromDisk(notifyIfExternal: true)
+        XCTAssertFalse(changedAfterSelfSave)
+        XCTAssertEqual(reloadCounter.value, 0)
+
+        // External write to disk MUST be detected and trigger reload callback
+        var externalCopy = profile
+        externalCopy.name = "Edited Externally"
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        let externalData = try encoder.encode(externalCopy)
+        let fileURL = tempDir.appendingPathComponent("default-desktop.json")
+        try externalData.write(to: fileURL, options: .atomic)
+
+        let changedAfterExternalWrite = try store.reloadAllFromDisk(notifyIfExternal: true)
+        XCTAssertTrue(changedAfterExternalWrite)
+        XCTAssertEqual(reloadCounter.value, 1)
+        XCTAssertEqual(store.profile(id: profile.id)?.name, "Edited Externally")
+    }
+
+    // MARK: - 7. Loopback TLS wss:// Integration Test
+
+    func testLoopbackTLSWebSocketPairingAuthAndControlEvent() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macrodeck-ws-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let tlsIdentity = try TLSIdentityManager.loadOrCreate(in: tempDir, hostName: "LoopbackHost")
+        let pairing = PairingManager(storageDirectory: tempDir)
+        let mockAudio = MockAudioController(volume: 0.4, muted: false)
+        let mockSink = MockKeyEventSink()
+        let router = ActionRouter(
+            hotkeyExecutor: HotkeyExecutor(sink: mockSink),
+            audioController: mockAudio,
+            keySink: mockSink
+        )
+        let profile = ProfileStore.embeddedDefaultProfile()
+        let server = WebSocketServer(
+            hostName: "LoopbackHost",
+            tlsIdentity: tlsIdentity,
+            pairingManager: pairing
+        )
+        let delegate = TestServerDelegate(profile: profile, router: router)
+        await server.setDelegate(delegate)
+
+        let port: UInt16
+        do {
+            port = try await server.start(port: 0, advertiseBonjour: false)
+        } catch {
+            XCTFail("server.start failed: \(error)")
+            return
+        }
+        defer { Task { await server.stop() } }
+        XCTAssertGreaterThan(port, 0)
+
+        let activeCode = await pairing.generatePairingCode(ttlSeconds: 60)
+
+        // Connect using URLSessionWebSocketTask with pinned SHA-256 cert fingerprint verification
+        let sessionDelegate = PinnedCertURLSessionDelegate(expectedFingerprintHex: tlsIdentity.fingerprintHex)
+        let session = URLSession(configuration: .ephemeral, delegate: sessionDelegate, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+
+        let url = URL(string: "wss://127.0.0.1:\(port)")!
+
+        // 1. Verify unauthenticated control.event is rejected with auth.error
+        let unauthTask = session.webSocketTask(with: url)
+        unauthTask.resume()
+        let unauthEvent = ControlEventMessage(widgetId: "btn-spotlight", event: .press)
+        let unauthData = try JSONEncoder().encode(unauthEvent)
+        do {
+            try await unauthTask.send(.string(String(decoding: unauthData, as: UTF8.self)))
+            let errResp = try await unauthTask.receive()
+            if case .string(let text) = errResp {
+                let errMsg = try JSONDecoder().decode(AuthErrorMessage.self, from: Data(text.utf8))
+                XCTAssertEqual(errMsg.code, .unauthenticated)
+            } else {
+                XCTFail("Expected auth.error text frame")
+            }
+        } catch {
+            XCTFail("unauth step failed: \(error)")
+            return
+        }
+        unauthTask.cancel(with: .normalClosure, reason: nil)
+
+        // 2. Pair over pinned wss://, send volume slider event, and receive state.patch
+        let pairTask = session.webSocketTask(with: url)
+        pairTask.resume()
+
+        let pairReq = AuthPairMessage(
+            clientId: "test-iphone",
+            deviceName: "Test iPhone",
+            platform: .ios,
+            pairingCode: activeCode.code
+        )
+        try await pairTask.send(.string(String(decoding: try JSONEncoder().encode(pairReq), as: UTF8.self)))
+
+        let pairResp = try await pairTask.receive()
+        guard case .string(let pairText) = pairResp else {
+            return XCTFail("Expected auth.paired text frame")
+        }
+        let pairedMsg = try JSONDecoder().decode(AuthPairedMessage.self, from: Data(pairText.utf8))
+        XCTAssertEqual(pairedMsg.hostId, tlsIdentity.hostId.uuidString)
+        XCTAssertFalse(pairedMsg.deviceToken.isEmpty)
+        XCTAssertTrue(sessionDelegate.didVerifyPin)
+
+        // Send slider volume change -> ActionRouter updates mockAudio and server broadcasts state.patch
+        let volEvent = ControlEventMessage(widgetId: "slider-master-vol", event: .sliderChange, value: 0.77)
+        try await pairTask.send(.string(String(decoding: try JSONEncoder().encode(volEvent), as: UTF8.self)))
+
+        let patchResp = try await pairTask.receive()
+        guard case .string(let patchText) = patchResp else {
+            return XCTFail("Expected state.patch text frame")
+        }
+        let patchMsg = try JSONDecoder().decode(StatePatchMessage.self, from: Data(patchText.utf8))
+        XCTAssertEqual(patchMsg.updates["slider-master-vol"]?.value ?? 0, 0.77, accuracy: 0.001)
+        XCTAssertEqual(mockAudio.currentVolume(), 0.77, accuracy: 0.001)
+
+        // Send holdable Shift press -> disconnect -> verify held key automatically released!
+        let shiftPress = ControlEventMessage(widgetId: "btn-mod-shift", event: .press)
+        try await pairTask.send(.string(String(decoding: try JSONEncoder().encode(shiftPress), as: UTF8.self)))
+        _ = try await pairTask.receive() // state.patch { active: true }
+        XCTAssertFalse(router.hotkeyExecutor.heldKeyCodes(for: "test-iphone").isEmpty)
+
+        pairTask.cancel(with: .goingAway, reason: nil)
+        try await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertTrue(router.hotkeyExecutor.heldKeyCodes(for: "test-iphone").isEmpty)
+    }
+}
+
+// MARK: - Test Doubles
+
+private final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value = 0
+    var value: Int { lock.withLock { _value } }
+    func increment() { lock.withLock { _value += 1 } }
+}
+
+private final class MutableClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _now: Date
+    var now: Date { lock.withLock { _now } }
+    init(now: Date) { self._now = now }
+    func advance(by seconds: TimeInterval) { lock.withLock { _now = _now.addingTimeInterval(seconds) } }
+}
+
+private final class MockKeyEventSink: KeyEventSink, @unchecked Sendable {
+    struct RecordedKey {
+        let keyCode: CGKeyCode
+        let isKeyDown: Bool
+        let flags: CGEventFlags
+    }
+    private let lock = NSLock()
+    private var _keyEvents: [RecordedKey] = []
+    private var _mediaKeys: [Int32] = []
+
+    var keyEvents: [RecordedKey] { lock.withLock { _keyEvents } }
+    var mediaKeys: [Int32] { lock.withLock { _mediaKeys } }
+
+    func postKey(keyCode: CGKeyCode, isKeyDown: Bool, flags: CGEventFlags) {
+        lock.withLock { _keyEvents.append(RecordedKey(keyCode: keyCode, isKeyDown: isKeyDown, flags: flags)) }
+    }
+
+    func postSystemMediaKey(nxKeyType: Int32) {
+        lock.withLock { _mediaKeys.append(nxKeyType) }
+    }
+}
+
+private final class MockAudioController: SystemAudioControlling, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _volume: Double
+    private var _muted: Bool
+
+    init(volume: Double, muted: Bool) {
+        self._volume = volume
+        self._muted = muted
+    }
+
+    func currentVolume() -> Double { lock.withLock { _volume } }
+    func isMuted() -> Bool { lock.withLock { _muted } }
+    func setVolume(_ value: Double) { lock.withLock { _volume = min(max(value, 0), 1) } }
+    func adjustVolume(delta: Double) { lock.withLock { _volume = min(max(_volume + delta, 0), 1) } }
+    func toggleMute() -> Bool {
+        lock.withLock {
+            _muted.toggle()
+            return _muted
+        }
+    }
+}
+
+private final class TestServerDelegate: WebSocketServerDelegate, @unchecked Sendable {
+    let profile: DeckProfile
+    let router: ActionRouter
+
+    init(profile: DeckProfile, router: ActionRouter) {
+        self.profile = profile
+        self.router = router
+    }
+
+    func server(_ server: WebSocketServer, didAuthenticateClient client: ConnectedClientInfo) async {}
+
+    func server(_ server: WebSocketServer, didDisconnectClientId clientId: String) async {
+        router.hotkeyExecutor.releaseAllHeldKeys(for: clientId)
+    }
+
+    func server(_ server: WebSocketServer, didReceiveControlEvent event: ControlEventMessage, from clientId: String) async {
+        let result = router.handle(event: event, in: profile, clientId: clientId)
+        if !result.stateUpdates.isEmpty {
+            await server.broadcast(StatePatchMessage(updates: result.stateUpdates))
+        }
+    }
+
+    func server(_ server: WebSocketServer, didSelectProfile request: ProfileSelectMessage, from clientId: String) async {}
+}
+
+private final class PinnedCertURLSessionDelegate: NSObject, URLSessionDelegate, @unchecked Sendable {
+    let expectedFingerprintHex: String
+    private let lock = NSLock()
+    private var _didVerifyPin = false
+    var didVerifyPin: Bool { lock.withLock { _didVerifyPin } }
+
+    init(expectedFingerprintHex: String) {
+        self.expectedFingerprintHex = expectedFingerprintHex.lowercased()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust,
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+
+        let der = SecCertificateCopyData(leaf) as Data
+        let actual = X509CertificateBuilder.sha256FingerprintHex(of: der)
+        if actual == expectedFingerprintHex {
+            lock.withLock { _didVerifyPin = true }
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
+    }
+}
