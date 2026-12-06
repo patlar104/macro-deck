@@ -7,7 +7,8 @@ let package = Package(
         .macOS(.v14)
     ],
     products: [
-        .library(name: "MacroDeckCore", targets: ["MacroDeckCore"])
+        .library(name: "MacroDeckCore", targets: ["MacroDeckCore"]),
+        .executable(name: "MacroDeckApp", targets: ["MacroDeckApp"])
     ],
     targets: [
         .target(
@@ -21,6 +22,11 @@ let package = Package(
                 .linkedFramework("AppKit"),
                 .linkedFramework("ApplicationServices")
             ]
+        ),
+        .executableTarget(
+            name: "MacroDeckApp",
+            dependencies: ["MacroDeckCore"],
+            path: "Sources/MacroDeckApp"
         ),
         .testTarget(
             name: "MacroDeckCoreTests",
