@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macrodeck.local/schema/v1/profile.schema.json",
+  "title": "Macro Deck Profile v1",
+  "type": "object",
+  "required": ["schemaVersion", "id", "name", "grid", "widgets"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "icon": {
+      "type": "string",
+      "description": "Logical icon token mapped to SF Symbols on macOS and Material/Cupertino icons on mobile."
+    },
+    "isDefault": {
+      "type": "boolean",
+      "default": false
+    },
+    "matchRules": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bundleIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": []
+        },
+        "windowTitleRegex": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer",
+          "default": 0
+        }
+      }
+    },
+    "grid": {
+      "type": "object",
+      "required": ["columns", "rows"],
+      "additionalProperties": false,
+      "properties": {
+        "columns": { "type": "integer", "minimum": 2, "maximum": 8 },
+        "rows": { "type": "integer", "minimum": 2, "maximum": 10 },
+        "orientation": {
+          "type": "string",
+          "enum": ["portrait", "landscape"],
+          "default": "portrait"
+        }
+      }
+    },
+    "widgets": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/widget" }
+    }
+  },
+  "$defs": {
+    "widget": {
+      "type": "object",
+      "required": ["id", "type", "col", "row", "colSpan", "rowSpan", "style", "haptic"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "type": {
+          "type": "string",
+          "enum": ["button", "toggle", "rotary_dial", "slider"]
+        },
+        "col": { "type": "integer", "minimum": 0 },
+        "row": { "type": "integer", "minimum": 0 },
+        "colSpan": { "type": "integer", "minimum": 1 },
+        "rowSpan": { "type": "integer", "minimum": 1 },
+        "style": {
+          "type": "object",
+          "required": ["label", "accentColor", "material"],
+          "additionalProperties": false,
+          "properties": {
+            "label": { "type": "string" },
+            "sublabel": { "type": "string" },
+            "icon": { "type": "string" },
+            "accentColor": {
+              "type": "string",
+              "pattern": "^#[0-9A-Fa-f]{6}$"
+            },
+            "material": {
+              "type": "string",
+              "enum": ["matte", "anodized", "translucent"]
+            }
+          }
+        },
+        "haptic": {
+          "type": "object",
+          "required": ["profile"],
+          "additionalProperties": false,
+          "properties": {
+            "profile": {
+              "type": "string",
+              "enum": [
+                "mechanical_click",
+                "soft_tap",
+                "heavy_detent",
+                "fine_detent",
+                "rubber_fader"
+              ]
+            },
+            "intensity": {
+              "type": "number",
+              "minimum": 0.0,
+              "maximum": 1.0,
+              "default": 1.0
+            }
+          }
+        },
+        "config": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "detentsPerRevolution": { "type": "integer", "minimum": 6, "maximum": 72 },
+            "hasCenterButton": { "type": "boolean" },
+            "continuous": { "type": "boolean" },
+            "orientation": { "type": "string", "enum": ["vertical", "horizontal"] },
+            "min": { "type": "number" },
+            "max": { "type": "number" },
+            "stepCount": { "type": "integer", "minimum": 2, "maximum": 100 },
+            "centerDetent": { "type": "boolean" },
+            "stateSource": { "type": "string" },
+            "holdable": { "type": "boolean" }
+          }
+        },
+        "bindings": {
+          "type": "object",
+          "description": "Server-side only action bindings. Stripped via clientSanitized() before syncing profiles to mobile clients.",
+          "additionalProperties": { "$ref": "#/$defs/action" }
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["type"],
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "hotkey",
+            "modifierHold",
+            "mediaKey",
+            "systemVolume",
+            "launchApp",
+            "switchProfile",
+            "shellCommand"
+          ]
+        },
+        "key": { "type": "string" },
+        "modifiers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["cmd", "shift", "opt", "ctrl", "fn"]
+          }
+        },
+        "mediaKey": {
+          "type": "string",
+          "enum": ["playPause", "next", "previous", "mute", "volumeUp", "volumeDown"]
+        },
+        "volumeMode": {
+          "type": "string",
+          "enum": ["set", "delta", "toggleMute"]
+        },
+        "volumeStep": { "type": "number" },
+        "bundleId": { "type": "string" },
+        "profileId": { "type": "string" },
+        "command": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,0 +1,297 @@
+{
+  "schemaVersion": "1.0",
+  "id": "default-desktop",
+  "name": "Desktop Core",
+  "icon": "desktopcomputer",
+  "isDefault": true,
+  "matchRules": {
+    "bundleIds": [],
+    "priority": 0
+  },
+  "grid": {
+    "columns": 4,
+    "rows": 6,
+    "orientation": "portrait"
+  },
+  "widgets": [
+    {
+      "id": "btn-spotlight",
+      "type": "button",
+      "col": 0,
+      "row": 0,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "SPOTLIGHT",
+        "sublabel": "⌘ SPACE",
+        "icon": "magnifyingglass",
+        "accentColor": "#F59E0B",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.9 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "space", "modifiers": ["cmd"] }
+      }
+    },
+    {
+      "id": "btn-screenshot",
+      "type": "button",
+      "col": 2,
+      "row": 0,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "CAPTURE",
+        "sublabel": "⇧⌘4",
+        "icon": "camera.viewfinder",
+        "accentColor": "#38BDF8",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.85 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "4", "modifiers": ["cmd", "shift"] }
+      }
+    },
+    {
+      "id": "btn-mod-shift",
+      "type": "button",
+      "col": 0,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "SHIFT",
+        "sublabel": "HOLD",
+        "icon": "shift",
+        "accentColor": "#A78BFA",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.8 },
+      "config": { "holdable": true },
+      "bindings": {
+        "press": { "type": "modifierHold", "modifiers": ["shift"] }
+      }
+    },
+    {
+      "id": "btn-undo",
+      "type": "button",
+      "col": 1,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "UNDO",
+        "sublabel": "⌘Z",
+        "icon": "arrow.uturn.backward",
+        "accentColor": "#FB7185",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.85 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "z", "modifiers": ["cmd"] }
+      }
+    },
+    {
+      "id": "btn-copy",
+      "type": "button",
+      "col": 2,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "COPY",
+        "sublabel": "⌘C",
+        "icon": "doc.on.doc",
+        "accentColor": "#34D399",
+        "material": "matte"
+      },
+      "haptic": { "profile": "soft_tap", "intensity": 0.75 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "c", "modifiers": ["cmd"] }
+      }
+    },
+    {
+      "id": "btn-paste",
+      "type": "button",
+      "col": 3,
+      "row": 1,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "PASTE",
+        "sublabel": "⌘V",
+        "icon": "clipboard",
+        "accentColor": "#34D399",
+        "material": "matte"
+      },
+      "haptic": { "profile": "soft_tap", "intensity": 0.75 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "v", "modifiers": ["cmd"] }
+      }
+    },
+    {
+      "id": "dial-tab-nav",
+      "type": "rotary_dial",
+      "col": 0,
+      "row": 2,
+      "colSpan": 2,
+      "rowSpan": 2,
+      "style": {
+        "label": "TABS / MUTE",
+        "sublabel": "TURN • CLICK",
+        "icon": "dial.medium",
+        "accentColor": "#F59E0B",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "heavy_detent", "intensity": 0.9 },
+      "config": {
+        "detentsPerRevolution": 24,
+        "hasCenterButton": true,
+        "continuous": false
+      },
+      "bindings": {
+        "turnCW": { "type": "hotkey", "key": "]", "modifiers": ["cmd", "shift"] },
+        "turnCCW": { "type": "hotkey", "key": "[", "modifiers": ["cmd", "shift"] },
+        "centerPress": { "type": "systemVolume", "volumeMode": "toggleMute" }
+      }
+    },
+    {
+      "id": "slider-master-vol",
+      "type": "slider",
+      "col": 2,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 4,
+      "style": {
+        "label": "VOLUME",
+        "sublabel": "SYS OUT",
+        "icon": "speaker.wave.2",
+        "accentColor": "#10B981",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "rubber_fader", "intensity": 0.85 },
+      "config": {
+        "orientation": "vertical",
+        "min": 0.0,
+        "max": 1.0,
+        "stepCount": 20,
+        "centerDetent": false,
+        "stateSource": "system.volume"
+      },
+      "bindings": {
+        "valueChange": { "type": "systemVolume", "volumeMode": "set" }
+      }
+    },
+    {
+      "id": "btn-play-pause",
+      "type": "button",
+      "col": 3,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 2,
+      "style": {
+        "label": "PLAY",
+        "sublabel": "MEDIA",
+        "icon": "playpause.fill",
+        "accentColor": "#F59E0B",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.95 },
+      "bindings": {
+        "press": { "type": "mediaKey", "mediaKey": "playPause" }
+      }
+    },
+    {
+      "id": "btn-prev-track",
+      "type": "button",
+      "col": 0,
+      "row": 4,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "PREV",
+        "icon": "backward.fill",
+        "accentColor": "#94A3B8",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.8 },
+      "bindings": {
+        "press": { "type": "mediaKey", "mediaKey": "previous" }
+      }
+    },
+    {
+      "id": "btn-next-track",
+      "type": "button",
+      "col": 1,
+      "row": 4,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "NEXT",
+        "icon": "forward.fill",
+        "accentColor": "#94A3B8",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.8 },
+      "bindings": {
+        "press": { "type": "mediaKey", "mediaKey": "next" }
+      }
+    },
+    {
+      "id": "btn-mute",
+      "type": "toggle",
+      "col": 3,
+      "row": 4,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "MUTE",
+        "icon": "speaker.slash.fill",
+        "accentColor": "#EF4444",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.9 },
+      "config": { "stateSource": "system.mute" },
+      "bindings": {
+        "press": { "type": "systemVolume", "volumeMode": "toggleMute" }
+      }
+    },
+    {
+      "id": "btn-profile-media",
+      "type": "button",
+      "col": 0,
+      "row": 5,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "MEDIA DECK",
+        "sublabel": "SWITCH",
+        "icon": "music.note",
+        "accentColor": "#38BDF8",
+        "material": "translucent"
+      },
+      "haptic": { "profile": "soft_tap", "intensity": 0.7 },
+      "bindings": {
+        "press": { "type": "switchProfile", "profileId": "media-control" }
+      }
+    },
+    {
+      "id": "btn-mission-control",
+      "type": "button",
+      "col": 3,
+      "row": 5,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "SPACES",
+        "icon": "squares.leading.rectangle",
+        "accentColor": "#A78BFA",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.85 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "up", "modifiers": ["ctrl"] }
+      }
+    }
+  ]
+}

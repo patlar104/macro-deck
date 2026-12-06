@@ -1,0 +1,163 @@
+{
+  "schemaVersion": "1.0",
+  "id": "media-control",
+  "name": "Media & Transport",
+  "icon": "play.rectangle.fill",
+  "isDefault": false,
+  "matchRules": {
+    "bundleIds": ["com.apple.Music", "com.spotify.client", "org.videolan.vlc"],
+    "priority": 10
+  },
+  "grid": {
+    "columns": 4,
+    "rows": 6,
+    "orientation": "portrait"
+  },
+  "widgets": [
+    {
+      "id": "dial-scrub",
+      "type": "rotary_dial",
+      "col": 0,
+      "row": 0,
+      "colSpan": 3,
+      "rowSpan": 3,
+      "style": {
+        "label": "JOG / SCRUB",
+        "sublabel": "SEEK • PLAY",
+        "icon": "dial.high",
+        "accentColor": "#F97316",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "fine_detent", "intensity": 0.9 },
+      "config": {
+        "detentsPerRevolution": 36,
+        "hasCenterButton": true,
+        "continuous": false
+      },
+      "bindings": {
+        "turnCW": { "type": "hotkey", "key": "right", "modifiers": [] },
+        "turnCCW": { "type": "hotkey", "key": "left", "modifiers": [] },
+        "centerPress": { "type": "mediaKey", "mediaKey": "playPause" }
+      }
+    },
+    {
+      "id": "slider-media-vol",
+      "type": "slider",
+      "col": 3,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 5,
+      "style": {
+        "label": "LEVEL",
+        "sublabel": "OUT",
+        "icon": "speaker.wave.3",
+        "accentColor": "#10B981",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "rubber_fader", "intensity": 0.9 },
+      "config": {
+        "orientation": "vertical",
+        "min": 0.0,
+        "max": 1.0,
+        "stepCount": 24,
+        "centerDetent": true,
+        "stateSource": "system.volume"
+      },
+      "bindings": {
+        "valueChange": { "type": "systemVolume", "volumeMode": "set" }
+      }
+    },
+    {
+      "id": "btn-media-prev",
+      "type": "button",
+      "col": 0,
+      "row": 3,
+      "colSpan": 1,
+      "rowSpan": 2,
+      "style": {
+        "label": "PREV",
+        "icon": "backward.end.fill",
+        "accentColor": "#94A3B8",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.85 },
+      "bindings": {
+        "press": { "type": "mediaKey", "mediaKey": "previous" }
+      }
+    },
+    {
+      "id": "btn-media-play",
+      "type": "button",
+      "col": 1,
+      "row": 3,
+      "colSpan": 1,
+      "rowSpan": 2,
+      "style": {
+        "label": "PLAY",
+        "icon": "playpause.fill",
+        "accentColor": "#F97316",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 1.0 },
+      "bindings": {
+        "press": { "type": "mediaKey", "mediaKey": "playPause" }
+      }
+    },
+    {
+      "id": "btn-media-next",
+      "type": "button",
+      "col": 2,
+      "row": 3,
+      "colSpan": 1,
+      "rowSpan": 2,
+      "style": {
+        "label": "NEXT",
+        "icon": "forward.end.fill",
+        "accentColor": "#94A3B8",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.85 },
+      "bindings": {
+        "press": { "type": "mediaKey", "mediaKey": "next" }
+      }
+    },
+    {
+      "id": "btn-back-desktop",
+      "type": "button",
+      "col": 0,
+      "row": 5,
+      "colSpan": 3,
+      "rowSpan": 1,
+      "style": {
+        "label": "DESKTOP CORE",
+        "sublabel": "RETURN",
+        "icon": "desktopcomputer",
+        "accentColor": "#38BDF8",
+        "material": "translucent"
+      },
+      "haptic": { "profile": "soft_tap", "intensity": 0.7 },
+      "bindings": {
+        "press": { "type": "switchProfile", "profileId": "default-desktop" }
+      }
+    },
+    {
+      "id": "btn-media-mute",
+      "type": "toggle",
+      "col": 3,
+      "row": 5,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "MUTE",
+        "icon": "speaker.slash.fill",
+        "accentColor": "#EF4444",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.9 },
+      "config": { "stateSource": "system.mute" },
+      "bindings": {
+        "press": { "type": "systemVolume", "volumeMode": "toggleMute" }
+      }
+    }
+  ]
+}

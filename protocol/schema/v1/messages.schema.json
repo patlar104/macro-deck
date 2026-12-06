@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://macrodeck.local/schema/v1/messages.schema.json",
+  "title": "Macro Deck Wire Protocol v1",
+  "description": "Bidirectional JSON messages exchanged exclusively over TLS-pinned wss:// connections. Clients only send widget/event IDs; all action resolution occurs strictly on the host.",
+  "oneOf": [
+    {
+      "title": "auth.pair (Client -> Host)",
+      "type": "object",
+      "required": ["v", "type", "clientId", "deviceName", "platform", "pairingCode"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "auth.pair" },
+        "clientId": { "type": "string", "minLength": 1 },
+        "deviceName": { "type": "string", "minLength": 1 },
+        "platform": { "type": "string", "enum": ["ios", "android", "other"] },
+        "pairingCode": { "type": "string", "minLength": 6 }
+      }
+    },
+    {
+      "title": "auth.paired (Host -> Client)",
+      "type": "object",
+      "required": ["v", "type", "hostId", "hostName", "deviceToken"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "auth.paired" },
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "deviceToken": { "type": "string" }
+      }
+    },
+    {
+      "title": "auth.hello (Client -> Host)",
+      "type": "object",
+      "required": ["v", "type", "clientId", "deviceName", "platform", "deviceToken"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "auth.hello" },
+        "clientId": { "type": "string", "minLength": 1 },
+        "deviceName": { "type": "string", "minLength": 1 },
+        "platform": { "type": "string", "enum": ["ios", "android", "other"] },
+        "deviceToken": { "type": "string", "minLength": 16 }
+      }
+    },
+    {
+      "title": "auth.ok (Host -> Client)",
+      "type": "object",
+      "required": ["v", "type", "hostId", "hostName"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "auth.ok" },
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" }
+      }
+    },
+    {
+      "title": "auth.error (Host -> Client)",
+      "type": "object",
+      "required": ["v", "type", "code", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "auth.error" },
+        "code": {
+          "type": "string",
+          "enum": ["invalid_code", "expired_code", "invalid_token", "unauthenticated", "protocol_error"]
+        },
+        "message": { "type": "string" }
+      }
+    },
+    {
+      "title": "profile.activate (Host -> Client)",
+      "type": "object",
+      "required": ["v", "type", "reason", "profile"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "profile.activate" },
+        "reason": {
+          "type": "string",
+          "enum": ["initial_sync", "context_switch", "manual_select", "profile_edited"]
+        },
+        "activeApp": {
+          "type": "object",
+          "required": ["bundleId", "name"],
+          "additionalProperties": false,
+          "properties": {
+            "bundleId": { "type": "string" },
+            "name": { "type": "string" },
+            "windowTitle": { "type": "string" }
+          }
+        },
+        "availableProfiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "icon": { "type": "string" }
+            }
+          }
+        },
+        "profile": { "$ref": "profile.schema.json" },
+        "initialState": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/widgetState" }
+        }
+      }
+    },
+    {
+      "title": "profile.select (Client -> Host)",
+      "type": "object",
+      "required": ["v", "type", "profileId"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "profile.select" },
+        "profileId": { "type": "string" },
+        "pin": { "type": "boolean", "default": false }
+      }
+    },
+    {
+      "title": "control.event (Client -> Host)",
+      "type": "object",
+      "required": ["v", "type", "widgetId", "event", "ts"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "control.event" },
+        "widgetId": { "type": "string", "minLength": 1 },
+        "event": {
+          "type": "string",
+          "enum": [
+            "press",
+            "release",
+            "long_press",
+            "dial_step",
+            "center_press",
+            "center_release",
+            "slider_change"
+          ]
+        },
+        "delta": { "type": "integer" },
+        "value": { "type": "number" },
+        "velocity": { "type": "number", "minimum": 0.0 },
+        "ts": { "type": "integer" }
+      }
+    },
+    {
+      "title": "state.patch (Host -> Client)",
+      "type": "object",
+      "required": ["v", "type", "updates"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "state.patch" },
+        "updates": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/widgetState" }
+        }
+      }
+    },
+    {
+      "title": "haptic.preview (Host -> Client)",
+      "type": "object",
+      "required": ["v", "type", "profile"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "const": "haptic.preview" },
+        "profile": {
+          "type": "string",
+          "enum": ["mechanical_click", "soft_tap", "heavy_detent", "fine_detent", "rubber_fader"]
+        },
+        "intensity": { "type": "number", "minimum": 0.0, "maximum": 1.0 }
+      }
+    },
+    {
+      "title": "ping / pong (Bidirectional Heartbeat)",
+      "type": "object",
+      "required": ["v", "type", "ts"],
+      "additionalProperties": false,
+      "properties": {
+        "v": { "type": "integer", "const": 1 },
+        "type": { "type": "string", "enum": ["ping", "pong"] },
+        "ts": { "type": "integer" }
+      }
+    }
+  ],
+  "$defs": {
+    "widgetState": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "active": { "type": "boolean" },
+        "value": { "type": "number" },
+        "muted": { "type": "boolean" },
+        "label": { "type": "string" },
+        "sublabel": { "type": "string" }
+      }
+    }
+  }
+}

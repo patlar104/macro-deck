@@ -1,0 +1,241 @@
+{
+  "schemaVersion": "1.0",
+  "id": "xcode-dev",
+  "name": "Xcode Studio",
+  "icon": "hammer.fill",
+  "isDefault": false,
+  "matchRules": {
+    "bundleIds": ["com.apple.dt.Xcode"],
+    "priority": 20
+  },
+  "grid": {
+    "columns": 4,
+    "rows": 6,
+    "orientation": "portrait"
+  },
+  "widgets": [
+    {
+      "id": "btn-xc-run",
+      "type": "button",
+      "col": 0,
+      "row": 0,
+      "colSpan": 2,
+      "rowSpan": 2,
+      "style": {
+        "label": "RUN",
+        "sublabel": "⌘R",
+        "icon": "play.fill",
+        "accentColor": "#10B981",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 1.0 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "r", "modifiers": ["cmd"] }
+      }
+    },
+    {
+      "id": "btn-xc-build",
+      "type": "button",
+      "col": 2,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "BUILD",
+        "sublabel": "⌘B",
+        "icon": "hammer.fill",
+        "accentColor": "#38BDF8",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.9 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "b", "modifiers": ["cmd"] }
+      }
+    },
+    {
+      "id": "btn-xc-stop",
+      "type": "button",
+      "col": 3,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "STOP",
+        "sublabel": "⌘.",
+        "icon": "stop.fill",
+        "accentColor": "#EF4444",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.95 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": ".", "modifiers": ["cmd"] }
+      }
+    },
+    {
+      "id": "btn-xc-test",
+      "type": "button",
+      "col": 2,
+      "row": 1,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "RUN TESTS",
+        "sublabel": "⌘U",
+        "icon": "checkmark.diamond.fill",
+        "accentColor": "#A78BFA",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.9 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "u", "modifiers": ["cmd"] }
+      }
+    },
+    {
+      "id": "dial-xc-step",
+      "type": "rotary_dial",
+      "col": 0,
+      "row": 2,
+      "colSpan": 2,
+      "rowSpan": 2,
+      "style": {
+        "label": "HISTORY",
+        "sublabel": "BACK • FWD",
+        "icon": "arrow.left.arrow.right",
+        "accentColor": "#38BDF8",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "heavy_detent", "intensity": 0.9 },
+      "config": {
+        "detentsPerRevolution": 20,
+        "hasCenterButton": true,
+        "continuous": false
+      },
+      "bindings": {
+        "turnCW": { "type": "hotkey", "key": "right", "modifiers": ["ctrl", "cmd"] },
+        "turnCCW": { "type": "hotkey", "key": "left", "modifiers": ["ctrl", "cmd"] },
+        "centerPress": { "type": "hotkey", "key": "o", "modifiers": ["cmd", "shift"] }
+      }
+    },
+    {
+      "id": "btn-xc-step-over",
+      "type": "button",
+      "col": 2,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "OVER",
+        "sublabel": "F6",
+        "icon": "arrow.uturn.right",
+        "accentColor": "#F59E0B",
+        "material": "matte"
+      },
+      "haptic": { "profile": "soft_tap", "intensity": 0.8 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "f6", "modifiers": [] }
+      }
+    },
+    {
+      "id": "btn-xc-step-into",
+      "type": "button",
+      "col": 3,
+      "row": 2,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "INTO",
+        "sublabel": "F7",
+        "icon": "arrow.down.to.line",
+        "accentColor": "#F59E0B",
+        "material": "matte"
+      },
+      "haptic": { "profile": "soft_tap", "intensity": 0.8 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "f7", "modifiers": [] }
+      }
+    },
+    {
+      "id": "btn-xc-continue",
+      "type": "button",
+      "col": 2,
+      "row": 3,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "CONTINUE",
+        "sublabel": "⌃⌘Y",
+        "icon": "play.circle",
+        "accentColor": "#10B981",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.9 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "y", "modifiers": ["ctrl", "cmd"] }
+      }
+    },
+    {
+      "id": "btn-xc-open-quickly",
+      "type": "button",
+      "col": 0,
+      "row": 4,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "OPEN QUICKLY",
+        "sublabel": "⇧⌘O",
+        "icon": "magnifyingglass",
+        "accentColor": "#F59E0B",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.85 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "o", "modifiers": ["cmd", "shift"] }
+      }
+    },
+    {
+      "id": "btn-xc-clean",
+      "type": "button",
+      "col": 2,
+      "row": 4,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "CLEAN",
+        "sublabel": "⇧⌘K",
+        "icon": "trash",
+        "accentColor": "#FB7185",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.9 },
+      "bindings": {
+        "press": { "type": "hotkey", "key": "k", "modifiers": ["cmd", "shift"] }
+      }
+    },
+    {
+      "id": "slider-xc-vol",
+      "type": "slider",
+      "col": 0,
+      "row": 5,
+      "colSpan": 4,
+      "rowSpan": 1,
+      "style": {
+        "label": "VOLUME",
+        "icon": "speaker.wave.2",
+        "accentColor": "#10B981",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "rubber_fader", "intensity": 0.8 },
+      "config": {
+        "orientation": "horizontal",
+        "min": 0.0,
+        "max": 1.0,
+        "stepCount": 20,
+        "centerDetent": false,
+        "stateSource": "system.volume"
+      },
+      "bindings": {
+        "valueChange": { "type": "systemVolume", "volumeMode": "set" }
+      }
+    }
+  ]
+}
