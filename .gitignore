@@ -1,0 +1,15 @@
+# macOS / SwiftPM
+apps/macos/.build/
+apps/macos/.swiftpm/
+*.xcodeproj/xcuserdata/
+.DS_Store
+
+# Flutter / Mobile
+apps/mobile/.dart_tool/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/build/
+apps/mobile/ios/Flutter/ephemeral/
+apps/mobile/ios/Pods/
+apps/mobile/android/.gradle/
+apps/mobile/android/local.properties
