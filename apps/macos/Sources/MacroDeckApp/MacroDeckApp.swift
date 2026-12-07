@@ -6,6 +6,8 @@ import SwiftUI
 final class MacroDeckAppDelegate: NSObject, NSApplicationDelegate {
     var coordinator: MacroDeckCoordinator?
     var listenPort: UInt16 = MacroDeckEnvironment.production.defaultPort
+    private var isStopping = false
+    private var hasStopped = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let coordinator else { return }
@@ -15,11 +17,24 @@ final class MacroDeckAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let coordinator, !hasStopped else {
+            return .terminateNow
+        }
+        if !isStopping {
+            isStopping = true
+            Task { @MainActor in
+                await coordinator.stop()
+                self.hasStopped = true
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
-        guard let coordinator else { return }
         // Safety invariant: release held modifier keys synchronously before process exit
-        coordinator.actionRouter.hotkeyExecutor.releaseAllHeldKeys()
-        Task { await coordinator.stop() }
+        coordinator?.actionRouter.hotkeyExecutor.releaseAllHeldKeys()
     }
 }
 
@@ -59,9 +74,6 @@ struct MacroDeckApp: App {
                 )
                 .task {
                     launchAtLogin.refresh()
-                    if !coordinator.isServerRunning {
-                        await coordinator.start(port: listenPort)
-                    }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
@@ -336,10 +348,7 @@ struct MenuBarPopoverView: View {
                     .foregroundStyle(.tertiary)
                 Spacer()
                 Button("Quit") {
-                    Task {
-                        await coordinator.stop()
-                        NSApplication.shared.terminate(nil)
-                    }
+                    NSApplication.shared.terminate(nil)
                 }
                 .controlSize(.small)
             }

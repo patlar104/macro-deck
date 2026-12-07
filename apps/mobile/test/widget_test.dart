@@ -9,6 +9,7 @@ import 'package:macro_deck_mobile/core/haptics/tactile_engine.dart';
 import 'package:macro_deck_mobile/core/protocol/deck_models.dart';
 import 'package:macro_deck_mobile/features/deck/widgets/deck_grid.dart';
 import 'package:macro_deck_mobile/features/deck/widgets/hardware_button.dart';
+import 'package:macro_deck_mobile/features/deck/widgets/icon_mapper.dart';
 import 'package:macro_deck_mobile/features/deck/widgets/rotary_dial.dart';
 import 'package:macro_deck_mobile/features/deck/widgets/tactile_slider.dart';
 
@@ -73,6 +74,11 @@ void main() {
         expect(reencoded.id, profile.id);
         expect(reencoded.widgets.length, profile.widgets.length);
       }
+    });
+
+    test('maps logical icon tokens including play.rectangle.fill', () {
+      expect(mapLogicalIcon('play.rectangle.fill'), Icons.smart_display_rounded);
+      expect(mapLogicalIcon('unknown.icon.token'), Icons.grid_view_rounded);
     });
 
     test('parses valid macrodeck://pair URI and rejects invalid ones', () {

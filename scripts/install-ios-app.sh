@@ -37,10 +37,12 @@ DO_LAUNCH=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --mode)
+      [[ $# -ge 2 ]] || { echo "Error: --mode requires a value." >&2; usage; exit 1; }
       MODE="$2"
       shift 2
       ;;
     --device)
+      [[ $# -ge 2 ]] || { echo "Error: --device requires a value." >&2; usage; exit 1; }
       DEVICE_ID="$2"
       shift 2
       ;;
@@ -110,8 +112,9 @@ fi
 # Auto-detect connected physical iOS device via xcrun devicectl if --device wasn't passed
 if [[ -z "${DEVICE_ID}" ]]; then
   TMP_JSON="$(mktemp)"
-  trap 'rm -f "${TMP_JSON}"' EXIT
-  if xcrun devicectl list devices --json-output "${TMP_JSON}" >/dev/null 2>&1; then
+  TMP_ERR="$(mktemp)"
+  trap 'rm -f "${TMP_JSON}" "${TMP_ERR}"' EXIT
+  if xcrun devicectl list devices --json-output "${TMP_JSON}" >/dev/null 2>"${TMP_ERR}"; then
     DEVICE_LINES="$(python3 - "${TMP_JSON}" <<'PY'
 import json, sys
 with open(sys.argv[1]) as f:
@@ -138,6 +141,10 @@ PY
 )"
   else
     DEVICE_LINES=""
+    if [[ -s "${TMP_ERR}" ]]; then
+      echo "Warning: xcrun devicectl list devices failed:" >&2
+      cat "${TMP_ERR}" >&2
+    fi
   fi
 
   COUNT="$(printf '%s\n' "${DEVICE_LINES}" | sed '/^$/d' | wc -l | tr -d ' ')"

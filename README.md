@@ -1,20 +1,37 @@
-# Macro Deck — Hardware Remote & Tactile Macro Deck
+# Macro Deck
 
-Turns your smartphone into a customizable, haptic-heavy physical macro controller—with rotary dials, sliders, and multi-touch button grids—for controlling macOS desktop apps with automatic contextual switching over encrypted local WebSockets (`wss://`).
+A local TLS-pinned (`wss://`) macro controller pairing a native **macOS menu bar companion and visual deck editor** (Swift 6 / SwiftUI) with a **Flutter mobile controller** for multi-touch button grids, rotary dials, and tactile sliders—featuring native haptics, Bonjour discovery, QR pairing, and automatic per-app profile switching over a shared [v1 protocol](docs/protocol.md).
 
 ## Repository Layout
 
-```text
-macro-deck/
-├── protocol/
-│   ├── schema/v1/          # Shared JSON schemas (profile.schema.json, messages.schema.json)
-│   └── fixtures/           # Built-in profiles & cross-language Swift/Dart test fixtures
-├── apps/
-│   ├── macos/              # Native Swift 6 / SwiftUI Menu Bar Companion + Visual Deck Editor
-│   └── mobile/             # Cross-platform Flutter controller (iOS Core Haptics + Android VibrationEffect)
-└── docs/
-    └── protocol.md         # Wire protocol, TLS pinning, and Bonjour anchoring spec
-```
+<pre><code>macro-deck/
+├── <a href="protocol/">protocol/</a>
+│   ├── <a href="protocol/schema/v1/">schema/v1/</a>                   # Canonical v1 JSON Schemas (profiles, wire messages)
+│   └── <a href="protocol/fixtures/">fixtures/</a>                    # Built-in profiles and cross-language Swift/Dart test fixtures
+├── <a href="apps/">apps/</a>
+│   ├── <a href="apps/macos/">macos/</a>                       # Native Swift 6 / SwiftUI companion
+│   │   ├── <a href="apps/macos/Sources/">Sources/</a>
+│   │   │   ├── <a href="apps/macos/Sources/MacroDeckCore/">MacroDeckCore/</a>       # Core module (<a href="apps/macos/Sources/MacroDeckCore/Actions/">Actions/</a>, <a href="apps/macos/Sources/MacroDeckCore/Context/">Context/</a>, <a href="apps/macos/Sources/MacroDeckCore/Coordinator/">Coordinator/</a>, <a href="apps/macos/Sources/MacroDeckCore/Protocol/">Protocol/</a>, <a href="apps/macos/Sources/MacroDeckCore/Security/">Security/</a>, <a href="apps/macos/Sources/MacroDeckCore/Server/">Server/</a>, <a href="apps/macos/Sources/MacroDeckCore/Storage/">Storage/</a>)
+│   │   │   └── <a href="apps/macos/Sources/MacroDeckApp/">MacroDeckApp/</a>        # Menu bar app and deck editor (<a href="apps/macos/Sources/MacroDeckApp/Editor/">Editor/</a>, <a href="apps/macos/Sources/MacroDeckApp/Views/">Views/</a>)
+│   │   └── <a href="apps/macos/Tests/">Tests/</a>
+│   │       └── <a href="apps/macos/Tests/MacroDeckCoreTests/">MacroDeckCoreTests/</a>  # Core unit and loopback wss:// integration tests
+│   └── <a href="apps/mobile/">mobile/</a>                      # Cross-platform Flutter controller
+│       ├── <a href="apps/mobile/lib/">lib/</a>
+│       │   ├── <a href="apps/mobile/lib/core/">core/</a>                # Core modules (<a href="apps/mobile/lib/core/config/">config/</a>, <a href="apps/mobile/lib/core/haptics/">haptics/</a>, <a href="apps/mobile/lib/core/protocol/">protocol/</a>, <a href="apps/mobile/lib/core/storage/">storage/</a>, <a href="apps/mobile/lib/core/transport/">transport/</a>)
+│       │   └── <a href="apps/mobile/lib/features/">features/</a>            # Feature modules (<a href="apps/mobile/lib/features/deck/">deck/</a>, <a href="apps/mobile/lib/features/deck/widgets/">deck/widgets/</a>, <a href="apps/mobile/lib/features/pairing/">pairing/</a>, <a href="apps/mobile/lib/features/settings/">settings/</a>)
+│       ├── <a href="apps/mobile/ios/">ios/</a>                     # iOS runner and Core Haptics integration
+│       ├── <a href="apps/mobile/android/">android/</a>                 # Android runner and VibrationEffect plugin
+│       └── <a href="apps/mobile/test/">test/</a>                    # Unit and multi-touch widget tests
+├── <a href="docs/">docs/</a>                            # Wire protocol, TLS pinning, and Bonjour anchoring spec
+├── <a href="scripts/">scripts/</a>                         # macOS build/packaging and iOS install scripts
+├── <a href="docker/">docker/</a>                          # Containerized CI environment
+├── <a href="Makefile">Makefile</a>                         # Local build, test, app packaging, install, and CI targets
+├── <a href="docker-compose.ci.yml">docker-compose.ci.yml</a>            # Containerized CI checks (protocol validation, Gitleaks secret scan)
+├── <a href="docker-compose.ci.worktree.yml">docker-compose.ci.worktree.yml</a>   # Compose volume override for scanning linked Git worktrees
+├── <a href=".gitleaks.toml">.gitleaks.toml</a>                   # Gitleaks secret-scanning configuration and allowlists
+├── <a href=".gitignore">.gitignore</a>                       # Ignored build artifacts, tool caches, and local state
+├── <a href="AGENTS.md">AGENTS.md</a>                        # Repository architecture rules, commands, and safety invariants
+└── <a href="README.md">README.md</a>                        # Project overview, quick start, and test guide</code></pre>
 
 ## Quick Start
 
@@ -31,45 +48,70 @@ Both macOS and iOS support independent **Production** and **Debug** installs so 
 # Build & install both macOS apps to ~/Applications
 make macos-install-all
 
-# Or install individually:
+# Or build/install individually (app-only writes to apps/macos/.build/dist/):
 make macos-install-prod
 make macos-install-debug
+make macos-app-prod
+make macos-app-debug
 
 # Build & install standalone iOS apps onto your connected iPhone (AOT Release builds)
 make mobile-ios-install-all
 
-# Or install individually:
+# Or build/install individually:
 make mobile-ios-install-prod
 make mobile-ios-install-debug
+make mobile-ios-prod
+make mobile-ios-debug
 ```
 
-- **macOS**: Open **Macro Deck** (or **Macro Deck Debug**) from Spotlight or `~/Applications`. The `wss://` server starts automatically on launch, and you can toggle **Launch at Login** directly inside the menu bar popover.
-- **iOS**: Installing with `--mode release` (default for `make mobile-ios-install-*`) creates standalone AOT builds that launch directly from the iPhone Home Screen without a USB cable or IDE.
+- **macOS**: Open **Macro Deck** (or **Macro Deck Debug**) from Spotlight or `~/Applications`. The `wss://` server starts automatically on launch, and you can toggle **Launch at Login** directly inside the menu bar popover. For extra options (like `--open`), use [`scripts/package-macos-app.sh`](scripts/package-macos-app.sh).
+- **iOS**: Installing with `--mode release` (default for `make mobile-ios-install-*`) creates standalone AOT builds that launch directly from the iPhone Home Screen without a USB cable or IDE. For extra options (like `--mode`, `--device`, or `--launch`), use [`scripts/install-ios-app.sh`](scripts/install-ios-app.sh).
 
 ### 2. Development Run (IDE / Hot Reload)
 
 ```bash
-# macOS Companion (debug environment, port 9444 — won't clash with installed Production app)
+# Build macOS targets (stores Swift/Clang module cache inside apps/macos/.build/)
+make macos-build
+
+# Run macOS Companion (debug environment, port 9444 — won't clash with installed Production app)
 make macos-run
 
 # Mobile Controller (iOS with hot reload)
 cd apps/mobile && flutter run --flavor debug
+
+# Mobile Controller (Android with hot reload)
+cd apps/mobile && flutter run
 ```
 - Click the dial icon in the macOS menu bar → grant **Accessibility** permission when prompted (required for global hotkeys and event-driven `AXObserver` window-title matching).
 - Click **Pair Phone** to display the TLS-pinned QR code, or **Deck Editor** to visually design layouts and push changes live.
 - On a physical iPhone, Core Haptics (`CHHapticEngine`) pre-allocates reusable player rings for zero-latency rotary detents and mechanical switch clicks.
 - Tap the QR scanner icon in the top bezel to scan the Mac's pairing QR code (or paste the `macrodeck://pair?...` URI in Simulator).
 
-## Running Tests
+## Running Tests & CI
+
+| Suite | Command | What It Verifies |
+|---|---|---|
+| **macOS** | `make macos-test` | [MacroDeckCoreTests.swift](apps/macos/Tests/MacroDeckCoreTests/MacroDeckCoreTests.swift) — fixture round-trip & `clientSanitized()` binding stripping, ECDSA P-256 TLS identity persistence, pairing lifecycle, context matching, modifier `keyUp` safety, `ProfileStore` watch behavior, loopback `wss://` integration, and `prod`/`debug` isolation |
+| **Mobile** | `make mobile-test` | `flutter analyze` + [widget_test.dart](apps/mobile/test/widget_test.dart) — shared fixture decoding, icon mapping, `macrodeck://pair` URI parsing, rotary angle/detent math, pointer-cancel release, slider anti-jitter, simultaneous multi-touch `DeckGrid` chording, and flavor resolution |
+| **iOS Build** | `make mobile-ios` | iOS simulator native build verification (`flutter build ios --simulator --no-codesign`) |
+| **Protocol** | `make protocol-check` | [test_validate_protocol.py](.agents/skills/protocol-sync/scripts/test_validate_protocol.py), [validate_protocol.py](.agents/skills/protocol-sync/scripts/validate_protocol.py) cross-language fixture/icon sync, and `check-jsonschema` Draft 2020-12 checks (if installed) |
+| **Secrets** | `make secrets-check` | Local `gitleaks` repository secret scan using [`.gitleaks.toml`](.gitleaks.toml) (if installed) |
+| **Docker CI** | `make docker-checks` | Runs `protocol-check` (`check-jsonschema` + validator) and `secrets-check` (`gitleaks`) in read-only, network-disabled containers ([`docker-compose.ci.yml`](docker-compose.ci.yml)) |
 
 ```bash
-# macOS Core unit + loopback TLS wss:// integration tests
-# (stores Swift/Clang module cache cleanly inside apps/macos/.build/module-cache)
+# Run individual test & verification suites
+make macos-build
 make macos-test
-
-# Flutter static analysis, unit tests, and multi-touch widget tests
 make mobile-test
-
-# Verify iOS native build
 make mobile-ios
+make protocol-check
+make secrets-check
+make docker-checks
+
+# Run full CI suite (native vs. Dockerized protocol/secret checks + native builds/tests)
+make ci
+make ci-docker
+
+# Clean macOS (.build) and Flutter (build) artifacts
+make clean
 ```

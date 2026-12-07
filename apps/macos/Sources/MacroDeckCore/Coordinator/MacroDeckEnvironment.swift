@@ -79,8 +79,14 @@ public enum MacroDeckEnvironment: String, Sendable, Equatable, CaseIterable {
         bundleIdentifier: String? = Bundle.main.bundleIdentifier,
         compiledForDebug: Bool = MacroDeckEnvironment.compiledForDebug
     ) -> MacroDeckEnvironment {
-        if let raw = processEnvironment["MACRODECK_ENV"], let parsed = parse(raw) {
-            return parsed
+        if let raw = processEnvironment["MACRODECK_ENV"] {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let parsed = parse(trimmed) {
+                return parsed
+            }
+            if !trimmed.isEmpty {
+                logWarning("Ignoring invalid MACRODECK_ENV='\(trimmed)' (expected 'prod' or 'debug').")
+            }
         }
         if let raw = infoDictionary?["MacroDeckEnvironment"] as? String, let parsed = parse(raw) {
             return parsed
@@ -96,8 +102,14 @@ public enum MacroDeckEnvironment: String, Sendable, Equatable, CaseIterable {
         infoDictionary: [String: Any]? = Bundle.main.infoDictionary,
         processEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) -> UInt16 {
-        if let raw = processEnvironment["MACRODECK_PORT"], let parsed = UInt16(raw.trimmingCharacters(in: .whitespacesAndNewlines)), parsed > 0 {
-            return parsed
+        if let raw = processEnvironment["MACRODECK_PORT"] {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let parsed = UInt16(trimmed), parsed > 0 {
+                return parsed
+            }
+            if !trimmed.isEmpty {
+                Self.logWarning("Ignoring invalid MACRODECK_PORT='\(trimmed)' (expected 1...65535); using fallback port.")
+            }
         }
         if let num = infoDictionary?["MacroDeckPort"] as? NSNumber {
             let value = num.intValue
@@ -122,5 +134,9 @@ public enum MacroDeckEnvironment: String, Sendable, Equatable, CaseIterable {
         default:
             return nil
         }
+    }
+
+    private static func logWarning(_ message: String) {
+        FileHandle.standardError.write(Data("MacroDeckEnvironment warning: \(message)\n".utf8))
     }
 }

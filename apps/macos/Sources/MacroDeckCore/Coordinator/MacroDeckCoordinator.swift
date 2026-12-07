@@ -103,6 +103,7 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
         } catch {
             self.serverError = error.localizedDescription
             self.isServerRunning = false
+            return
         }
 
         profileStore.startWatching()
