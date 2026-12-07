@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -28,10 +29,14 @@ def find_repo_root(start: Path) -> Path:
     raise FileNotFoundError("Could not locate repo root containing protocol/schema/v1/profile.schema.json")
 
 
+def _reject_json_constant(token: str) -> Any:
+    raise ValueError(f"non-standard JSON constant {token!r}")
+
+
 def load_json_object(path: Path, rel: str, errors: list[str]) -> dict[str, Any] | None:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        data = json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_json_constant)
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
         errors.append(f"{rel}: unreadable or invalid JSON ({exc})")
         return None
     if not isinstance(data, dict):
@@ -79,12 +84,22 @@ def resolve_ref(
     return node, target_name
 
 
-def is_int(val: Any) -> bool:
-    return isinstance(val, int) and not isinstance(val, bool)
-
-
 def is_number(val: Any) -> bool:
-    return isinstance(val, (int, float)) and not isinstance(val, bool)
+    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+
+
+def as_int(val: Any) -> int | None:
+    if isinstance(val, bool):
+        return None
+    if isinstance(val, int):
+        return val
+    if isinstance(val, float) and math.isfinite(val) and val.is_integer():
+        return int(val)
+    return None
+
+
+def is_int(val: Any) -> bool:
+    return as_int(val) is not None
 
 
 def validate_against_schema(
@@ -145,6 +160,32 @@ def validate_against_schema(
         if not isinstance(value, dict):
             errors.append(f"{path}: expected object, got {type(value).__name__}")
             return
+    elif expected_type == "array":
+        if not isinstance(value, list):
+            errors.append(f"{path}: expected array, got {type(value).__name__}")
+            return
+    elif expected_type == "string":
+        if not isinstance(value, str):
+            errors.append(f"{path}: expected string, got {type(value).__name__}")
+            return
+    elif expected_type == "integer":
+        if not is_int(value):
+            errors.append(f"{path}: expected integer, got {type(value).__name__}")
+            return
+    elif expected_type == "number":
+        if not is_number(value):
+            errors.append(f"{path}: expected number, got {type(value).__name__}")
+            return
+    elif expected_type == "boolean":
+        if not isinstance(value, bool):
+            errors.append(f"{path}: expected boolean, got {type(value).__name__}")
+            return
+    elif expected_type == "null":
+        if value is not None:
+            errors.append(f"{path}: expected null, got {type(value).__name__}")
+            return
+
+    if isinstance(value, dict):
         for req in schema.get("required", []):
             if req not in value:
                 errors.append(f"{path}: missing required property '{req}'")
@@ -162,10 +203,7 @@ def validate_against_schema(
                 validate_against_schema(
                     prop_val, addl, schemas, current_schema_name, child_path, errors, frozenset()
                 )
-    elif expected_type == "array":
-        if not isinstance(value, list):
-            errors.append(f"{path}: expected array, got {type(value).__name__}")
-            return
+    elif isinstance(value, list):
         if "minItems" in schema and len(value) < schema["minItems"]:
             errors.append(f"{path}: array length {len(value)} < minItems {schema['minItems']}")
         if "maxItems" in schema and len(value) > schema["maxItems"]:
@@ -180,36 +218,18 @@ def validate_against_schema(
                 validate_against_schema(
                     item, item_schema, schemas, current_schema_name, f"{path}[{idx}]", errors, frozenset()
                 )
-    elif expected_type == "string":
-        if not isinstance(value, str):
-            errors.append(f"{path}: expected string, got {type(value).__name__}")
-            return
+    elif isinstance(value, str):
         if "minLength" in schema and len(value) < schema["minLength"]:
             errors.append(f"{path}: string length {len(value)} < minLength {schema['minLength']}")
         if "maxLength" in schema and len(value) > schema["maxLength"]:
             errors.append(f"{path}: string length {len(value)} > maxLength {schema['maxLength']}")
         if "pattern" in schema and re.search(schema["pattern"], value) is None:
             errors.append(f"{path}: '{value}' does not match pattern {schema['pattern']}")
-    elif expected_type == "integer":
-        if not is_int(value):
-            errors.append(f"{path}: expected integer, got {type(value).__name__}")
-            return
+    elif is_number(value):
         if "minimum" in schema and value < schema["minimum"]:
             errors.append(f"{path}: {value} < minimum {schema['minimum']}")
         if "maximum" in schema and value > schema["maximum"]:
             errors.append(f"{path}: {value} > maximum {schema['maximum']}")
-    elif expected_type == "number":
-        if not is_number(value):
-            errors.append(f"{path}: expected number, got {type(value).__name__}")
-            return
-        if "minimum" in schema and value < schema["minimum"]:
-            errors.append(f"{path}: {value} < minimum {schema['minimum']}")
-        if "maximum" in schema and value > schema["maximum"]:
-            errors.append(f"{path}: {value} > maximum {schema['maximum']}")
-    elif expected_type == "boolean":
-        if not isinstance(value, bool):
-            errors.append(f"{path}: expected boolean, got {type(value).__name__}")
-            return
 
     if "const" in schema and value != schema["const"]:
         errors.append(f"{path}: expected const {schema['const']!r}, got {value!r}")
@@ -217,15 +237,29 @@ def validate_against_schema(
         errors.append(f"{path}: {value!r} is not in enum {schema['enum']}")
 
 
-def validate_grid_geometry(profile: dict[str, Any], filename: str, errors: list[str]) -> None:
+def validate_grid_geometry(
+    profile: dict[str, Any],
+    filename: str,
+    errors: list[str],
+    *,
+    max_columns: int = 8,
+    max_rows: int = 10,
+) -> None:
     grid = profile.get("grid")
     widgets = profile.get("widgets")
     if not isinstance(grid, dict) or not isinstance(widgets, list):
         return
 
-    cols = grid.get("columns")
-    rows = grid.get("rows")
-    if not is_int(cols) or not is_int(rows) or cols <= 0 or rows <= 0:
+    cols = as_int(grid.get("columns"))
+    rows = as_int(grid.get("rows"))
+    if (
+        cols is None
+        or rows is None
+        or cols <= 0
+        or rows <= 0
+        or cols > max_columns
+        or rows > max_rows
+    ):
         return
 
     seen_ids: set[str] = set()
@@ -240,11 +274,11 @@ def validate_grid_geometry(profile: dict[str, Any], filename: str, errors: list[
                 errors.append(f"{filename}: duplicate widget id '{wid}'")
             seen_ids.add(wid)
 
-        col = widget.get("col")
-        row = widget.get("row")
-        col_span = widget.get("colSpan")
-        row_span = widget.get("rowSpan")
-        if not all(is_int(v) for v in (col, row, col_span, row_span)):
+        col = as_int(widget.get("col"))
+        row = as_int(widget.get("row"))
+        col_span = as_int(widget.get("colSpan"))
+        row_span = as_int(widget.get("rowSpan"))
+        if col is None or row is None or col_span is None or row_span is None:
             continue
 
         if col_span <= 0 or row_span <= 0:
@@ -304,8 +338,22 @@ def main(argv: list[str] | None = None) -> int:
             schemas[schema_path.name] = data
 
     profile_schema = schemas.get("profile.schema.json")
+    max_columns, max_rows = 8, 10
     if profile_schema is None:
         errors.append("protocol/schema/v1/profile.schema.json: missing or unreadable")
+    else:
+        props = profile_schema.get("properties")
+        grid_schema = props.get("grid") if isinstance(props, dict) else None
+        grid_props = grid_schema.get("properties") if isinstance(grid_schema, dict) else None
+        if isinstance(grid_props, dict):
+            col_schema = grid_props.get("columns")
+            row_schema = grid_props.get("rows")
+            schema_max_cols = as_int(col_schema.get("maximum")) if isinstance(col_schema, dict) else None
+            schema_max_rows = as_int(row_schema.get("maximum")) if isinstance(row_schema, dict) else None
+            if schema_max_cols is not None and schema_max_cols > 0:
+                max_columns = schema_max_cols
+            if schema_max_rows is not None and schema_max_rows > 0:
+                max_rows = schema_max_rows
 
     # 2. Validate every fixture against profile.schema.json + grid geometry
     fixture_files = sorted(fixtures_dir.glob("*.json"))
@@ -324,7 +372,9 @@ def main(argv: list[str] | None = None) -> int:
         if profile_schema is not None:
             validate_against_schema(profile, profile_schema, schemas, "profile.schema.json", rel, errors)
 
-        validate_grid_geometry(profile, rel, errors)
+        validate_grid_geometry(
+            profile, rel, errors, max_columns=max_columns, max_rows=max_rows
+        )
         loaded_profiles[fixture_path.name] = profile
         pid = profile.get("id")
         if isinstance(pid, str):
@@ -361,7 +411,10 @@ def main(argv: list[str] | None = None) -> int:
                     f"protocol/fixtures/{filename}: profile icon '{profile_icon}' is not mapped in icon_mapper.dart"
                 )
 
-        for widget in profile.get("widgets", []):
+        widgets = profile.get("widgets")
+        if not isinstance(widgets, list):
+            continue
+        for widget in widgets:
             if not isinstance(widget, dict):
                 continue
             if mapped_icons is not None:

@@ -94,6 +94,26 @@ class ValidateProtocolTests(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("non-positive span", errors[0])
 
+    def test_oversized_grid_skips_cell_expansion(self) -> None:
+        errors: list[str] = []
+        vp.validate_grid_geometry(
+            {
+                "grid": {"columns": 1_000_000, "rows": 1_000_000},
+                "widgets": [
+                    {
+                        "id": "huge",
+                        "col": 0,
+                        "row": 0,
+                        "colSpan": 1_000_000,
+                        "rowSpan": 1_000_000,
+                    }
+                ],
+            },
+            "fixture.json",
+            errors,
+        )
+        self.assertEqual(errors, [])
+
     def test_ref_sibling_keywords_and_schema_composition(self) -> None:
         schemas = {"base.json": {"$defs": {"s": {"type": "string", "minLength": 2}}}}
         errors: list[str] = []
@@ -120,6 +140,64 @@ class ValidateProtocolTests(unittest.TestCase):
         self.assertTrue(any("minItems" in e for e in errors), errors)
         self.assertTrue(any("unique" in e for e in errors), errors)
         self.assertTrue(any("oneOf" in e for e in errors), errors)
+
+    def test_untyped_constrained_subschemas_enforced(self) -> None:
+        schemas = {"base.json": {"$defs": {"s": {"type": "string"}}}}
+
+        errors: list[str] = []
+        vp.validate_against_schema(
+            ["a", "b"],
+            {"oneOf": [{"minItems": 3}, {"maxItems": 1}]},
+            schemas,
+            "base.json",
+            "arr",
+            errors,
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("matched 0 branches in oneOf", errors[0])
+
+        errors = []
+        vp.validate_against_schema(
+            "ab",
+            {"$ref": "#/$defs/s", "minLength": 4, "pattern": "^[A-Z]+$"},
+            schemas,
+            "base.json",
+            "str",
+            errors,
+        )
+        self.assertTrue(any("minLength" in e for e in errors), errors)
+        self.assertTrue(any("pattern" in e for e in errors), errors)
+
+        errors = []
+        vp.validate_against_schema(5, {"minimum": 10}, schemas, "base.json", "num", errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("minimum", errors[0])
+
+    def test_integral_json_floats_accepted_and_normalized(self) -> None:
+        schemas = {"base.json": {}}
+        errors: list[str] = []
+        vp.validate_against_schema(4.0, {"type": "integer", "minimum": 2, "maximum": 8}, schemas, "base.json", "n", errors)
+        self.assertEqual(errors, [])
+
+        for invalid in (4.5, True, False):
+            errors = []
+            vp.validate_against_schema(invalid, {"type": "integer"}, schemas, "base.json", "n", errors)
+            self.assertEqual(len(errors), 1, f"Expected error for {invalid!r}")
+
+        errors = []
+        vp.validate_grid_geometry(
+            {
+                "grid": {"columns": 4.0, "rows": 6.0},
+                "widgets": [
+                    {"id": "a", "col": 0.0, "row": 0.0, "colSpan": 2.0, "rowSpan": 1.0},
+                    {"id": "b", "col": 1.0, "row": 0.0, "colSpan": 1.0, "rowSpan": 1.0},
+                ],
+            },
+            "float-grid.json",
+            errors,
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("overlaps 'a' at cell (col=1, row=0)", errors[0])
 
     def test_icon_quotes_and_exact_fixture_literal_matching(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -169,6 +247,37 @@ class ValidateProtocolTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 1)
             self.assertIn("unreadable or invalid JSON", proc.stderr)
+            self.assertNotIn("Traceback", proc.stderr)
+
+    def test_non_standard_json_constants_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for token in ("NaN", "Infinity", "-Infinity"):
+                bad = root / f"bad_{token}.json"
+                bad.write_text(f'{{"value": {token}}}', encoding="utf-8")
+                errors: list[str] = []
+                result = vp.load_json_object(bad, bad.name, errors)
+                self.assertIsNone(result)
+                self.assertEqual(len(errors), 1)
+                self.assertIn("non-standard JSON constant", errors[0])
+
+    def test_non_list_widgets_reported_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(REPO_ROOT / "protocol", root / "protocol")
+            fixture = _first_fixture(root / "protocol" / "fixtures")
+            data = json.loads(fixture.read_text(encoding="utf-8"))
+            data["widgets"] = None
+            fixture.write_text(json.dumps(data), encoding="utf-8")
+
+            proc = subprocess.run(
+                [sys.executable, str(VALIDATOR_PATH), "--repo-root", str(root)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("expected array, got NoneType", proc.stderr)
             self.assertNotIn("Traceback", proc.stderr)
 
 
