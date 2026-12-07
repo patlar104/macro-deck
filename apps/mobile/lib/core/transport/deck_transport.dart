@@ -17,14 +17,37 @@ enum TransportConnectionStatus {
   error,
 }
 
+enum TransportErrorCode {
+  none,
+  tlsPinMismatch,
+  hostIdentityMismatch,
+  protocolError,
+  invalidToken,
+  pairingError,
+  connectionFailed;
+
+  /// Whether this error halts auto-reconnection until the user updates or re-pairs.
+  bool get isFatal => switch (this) {
+    TransportErrorCode.tlsPinMismatch ||
+    TransportErrorCode.hostIdentityMismatch ||
+    TransportErrorCode.protocolError ||
+    TransportErrorCode.invalidToken => true,
+    TransportErrorCode.none ||
+    TransportErrorCode.pairingError ||
+    TransportErrorCode.connectionFailed => false,
+  };
+}
+
 class TransportState {
   final TransportConnectionStatus status;
+  final TransportErrorCode errorCode;
   final String? hostName;
   final String? message;
   final int? latencyMs;
 
   const TransportState({
     required this.status,
+    this.errorCode = TransportErrorCode.none,
     this.hostName,
     this.message,
     this.latencyMs,
@@ -32,6 +55,7 @@ class TransportState {
 
   const TransportState.disconnected([this.message])
       : status = TransportConnectionStatus.disconnected,
+        errorCode = TransportErrorCode.none,
         hostName = null,
         latencyMs = null;
 
@@ -72,13 +96,45 @@ class PairedHost {
   );
 
   factory PairedHost.fromJson(Map<String, dynamic> json) => PairedHost(
-    hostId: json['hostId'] as String,
-    bonjourName: json['bonjourName'] as String,
-    pinnedCertSha256: json['pinnedCertSha256'] as String,
-    deviceToken: json['deviceToken'] as String,
-    lastKnownHost: json['lastKnownHost'] as String,
-    lastKnownPort: (json['lastKnownPort'] as num).toInt(),
+    hostId: jsonAsString(json['hostId']) ?? '',
+    bonjourName: jsonAsString(json['bonjourName']) ?? 'Macro Deck Host',
+    pinnedCertSha256: jsonAsString(json['pinnedCertSha256']) ?? '',
+    deviceToken: jsonAsString(json['deviceToken']) ?? '',
+    lastKnownHost: jsonAsString(json['lastKnownHost']) ?? '127.0.0.1',
+    lastKnownPort: (jsonAsInt(json['lastKnownPort']) ?? 9443).clamp(1, 65535),
   );
+
+  /// Tolerant parser for persisted host records that returns `null` when
+  /// mandatory identity/pin/token/port fields are missing or corrupted.
+  static PairedHost? tryFromJson(dynamic raw) {
+    final map = jsonAsMap(raw);
+    if (map == null) return null;
+    final hostId = jsonAsString(map['hostId'])?.trim() ?? '';
+    final pin = jsonAsString(map['pinnedCertSha256'])?.trim() ?? '';
+    final token = jsonAsString(map['deviceToken'])?.trim() ?? '';
+    final host = jsonAsString(map['lastKnownHost'])?.trim() ?? '';
+    final port = jsonAsInt(map['lastKnownPort']);
+    if (hostId.isEmpty ||
+        pin.isEmpty ||
+        token.isEmpty ||
+        host.isEmpty ||
+        port == null ||
+        port <= 0 ||
+        port > 65535) {
+      return null;
+    }
+    final bonjourName = jsonAsString(map['bonjourName'])?.trim();
+    return PairedHost(
+      hostId: hostId,
+      bonjourName: (bonjourName != null && bonjourName.isNotEmpty)
+          ? bonjourName
+          : 'Macro Deck Host',
+      pinnedCertSha256: pin.toLowerCase(),
+      deviceToken: token,
+      lastKnownHost: host,
+      lastKnownPort: port,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'hostId': hostId,
