@@ -5,6 +5,7 @@ import '../../../core/protocol/deck_models.dart';
 import 'hardware_button.dart';
 import 'rotary_dial.dart';
 import 'tactile_slider.dart';
+import 'unsupported_widget_tile.dart';
 
 /// Responsive multi-touch hardware grid placing each widget strictly by
 /// `{col, row, colSpan, rowSpan}` with independent per-widget `Listener` tracking.
@@ -39,16 +40,31 @@ class DeckGrid extends StatelessWidget {
         return Stack(
           children: [
             for (final widgetSpec in profile.widgets)
-              Positioned(
-                left: pad + widgetSpec.col * (cellW + gap),
-                top: pad + widgetSpec.row * (cellH + gap),
-                width: widgetSpec.colSpan * cellW + (widgetSpec.colSpan - 1) * gap,
-                height: widgetSpec.rowSpan * cellH + (widgetSpec.rowSpan - 1) * gap,
-                child: _buildWidget(widgetSpec),
-              ),
+              _buildPositioned(widgetSpec, pad, gap, cellW, cellH),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildPositioned(
+    DeckWidget widgetSpec,
+    double pad,
+    double gap,
+    double cellW,
+    double cellH,
+  ) {
+    final col = widgetSpec.col < 0 ? 0 : widgetSpec.col;
+    final row = widgetSpec.row < 0 ? 0 : widgetSpec.row;
+    final colSpan = widgetSpec.colSpan < 1 ? 1 : widgetSpec.colSpan;
+    final rowSpan = widgetSpec.rowSpan < 1 ? 1 : widgetSpec.rowSpan;
+
+    return Positioned(
+      left: pad + col * (cellW + gap),
+      top: pad + row * (cellH + gap),
+      width: colSpan * cellW + (colSpan - 1) * gap,
+      height: rowSpan * cellH + (rowSpan - 1) * gap,
+      child: _buildWidget(widgetSpec),
     );
   }
 
@@ -78,6 +94,11 @@ class DeckGrid extends StatelessWidget {
           liveState: live,
           haptics: haptics,
           onControlEvent: onControlEvent,
+        );
+      case WidgetType.unknown:
+        return UnsupportedWidgetTile(
+          key: ValueKey('unknown-${spec.id}'),
+          spec: spec,
         );
     }
   }
