@@ -7,13 +7,25 @@ public struct ConnectedClientInfo: Sendable, Equatable, Identifiable {
     public let platform: ClientPlatform
     public let connectedAt: Date
     public var lastActivityAt: Date
+    public let negotiatedProtocolVersion: Int
+    public let negotiatedCapabilities: Set<String>
 
-    public init(id: String, deviceName: String, platform: ClientPlatform, connectedAt: Date, lastActivityAt: Date) {
+    public init(
+        id: String,
+        deviceName: String,
+        platform: ClientPlatform,
+        connectedAt: Date,
+        lastActivityAt: Date,
+        negotiatedProtocolVersion: Int = 1,
+        negotiatedCapabilities: Set<String> = Set(MacroDeckProtocol.v1BaselineCapabilities)
+    ) {
         self.id = id
         self.deviceName = deviceName
         self.platform = platform
         self.connectedAt = connectedAt
         self.lastActivityAt = lastActivityAt
+        self.negotiatedProtocolVersion = negotiatedProtocolVersion
+        self.negotiatedCapabilities = negotiatedCapabilities
     }
 }
 
@@ -25,12 +37,15 @@ public protocol WebSocketServerDelegate: AnyObject, Sendable {
 }
 
 /// Encrypted TLS (`wss://`) WebSocket server built on Apple's `Network.framework`.
-/// Advertises Bonjour `_macrodeck._tcp` with TXT `id=<hostId>` and enforces
-/// per-device token auth, unauthenticated timeout, and heartbeat timeout cleanup.
+/// Advertises Bonjour `_macrodeck._tcp` with TXT metadata (`id`, `v`, `fp`, `pv`, `minv`, `caps`) and enforces
+/// per-device token auth, protocol/capability negotiation, unauthenticated timeout, and heartbeat timeout cleanup.
 public actor WebSocketServer {
     public nonisolated let hostName: String
     public nonisolated let tlsIdentity: TLSIdentityManager
     public nonisolated let pairingManager: PairingManager
+    public nonisolated let protocolVersion: Int
+    public nonisolated let minProtocolVersion: Int
+    public nonisolated let supportedCapabilities: [String]
 
     public private(set) var listeningPort: UInt16 = 0
     public private(set) var isRunning: Bool = false
@@ -49,6 +64,8 @@ public actor WebSocketServer {
         var clientInfo: ConnectedClientInfo?
         let connectedAt: Date
         var lastActivityAt: Date
+        var negotiatedProtocolVersion: Int = 1
+        var negotiatedCapabilities: Set<String> = []
     }
 
     public init(
@@ -56,13 +73,19 @@ public actor WebSocketServer {
         tlsIdentity: TLSIdentityManager,
         pairingManager: PairingManager,
         authTimeoutSeconds: TimeInterval = 5.0,
-        heartbeatTimeoutSeconds: TimeInterval = 20.0
+        heartbeatTimeoutSeconds: TimeInterval = 20.0,
+        protocolVersion: Int = MacroDeckProtocol.currentVersion,
+        minProtocolVersion: Int = MacroDeckProtocol.minSupportedVersion,
+        supportedCapabilities: [String] = MacroDeckProtocol.defaultSupportedCapabilities
     ) {
         self.hostName = hostName
         self.tlsIdentity = tlsIdentity
         self.pairingManager = pairingManager
         self.authTimeoutSeconds = authTimeoutSeconds
         self.heartbeatTimeoutSeconds = heartbeatTimeoutSeconds
+        self.protocolVersion = protocolVersion
+        self.minProtocolVersion = minProtocolVersion
+        self.supportedCapabilities = supportedCapabilities
     }
 
     public func setDelegate(_ delegate: WebSocketServerDelegate?) {
@@ -97,8 +120,11 @@ public actor WebSocketServer {
         if advertiseBonjour {
             var txt = NWTXTRecord()
             txt["id"] = tlsIdentity.hostId.uuidString
-            txt["v"] = "1"
+            txt["v"] = "\(protocolVersion)"
             txt["fp"] = String(tlsIdentity.fingerprintHex.prefix(16))
+            txt["pv"] = "\(protocolVersion)"
+            txt["minv"] = "\(minProtocolVersion)"
+            txt["caps"] = Self.cappedBonjourCapabilitiesValue(supportedCapabilities)
             listener.service = NWListener.Service(
                 name: hostName,
                 type: "_macrodeck._tcp",
@@ -183,6 +209,21 @@ public actor WebSocketServer {
         }
     }
 
+    public static func cappedBonjourCapabilitiesValue(_ capabilities: [String], maxBytes: Int = 255) -> String {
+        var result = ""
+        for cap in capabilities {
+            let trimmed = cap.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let candidate = result.isEmpty ? trimmed : "\(result),\(trimmed)"
+            if candidate.utf8.count <= maxBytes {
+                result = candidate
+            } else {
+                break
+            }
+        }
+        return result
+    }
+
     public func broadcast<T: Encodable & Sendable>(_ message: T) {
         guard let data = try? JSONEncoder().encode(message) else { return }
         for session in sessions.values where session.clientInfo != nil {
@@ -193,6 +234,36 @@ public actor WebSocketServer {
     public func send<T: Encodable & Sendable>(_ message: T, toClientId clientId: String) {
         guard let data = try? JSONEncoder().encode(message) else { return }
         for session in sessions.values where session.clientInfo?.id == clientId {
+            sendRawText(data, over: session.connection)
+        }
+    }
+
+    public func broadcast<T: Encodable & Sendable>(
+        _ makeMessage: @Sendable (ConnectedClientInfo) -> T?
+    ) {
+        let encoder = JSONEncoder()
+        for session in sessions.values {
+            guard let clientInfo = session.clientInfo,
+                  let message = makeMessage(clientInfo),
+                  let data = try? encoder.encode(message) else {
+                continue
+            }
+            sendRawText(data, over: session.connection)
+        }
+    }
+
+    public func send<T: Encodable & Sendable>(
+        toClientId clientId: String,
+        _ makeMessage: @Sendable (ConnectedClientInfo) -> T?
+    ) {
+        let encoder = JSONEncoder()
+        for session in sessions.values {
+            guard let clientInfo = session.clientInfo,
+                  clientInfo.id == clientId,
+                  let message = makeMessage(clientInfo),
+                  let data = try? encoder.encode(message) else {
+                continue
+            }
             sendRawText(data, over: session.connection)
         }
     }
@@ -287,6 +358,75 @@ public actor WebSocketServer {
         }
     }
 
+    private func negotiateSession(
+        clientMax: Int,
+        clientMin: Int,
+        clientCapabilities: [String]?
+    ) -> (version: Int, capabilities: Set<String>)? {
+        MacroDeckProtocol.negotiate(
+            hostMin: minProtocolVersion,
+            hostMax: protocolVersion,
+            hostCapabilities: supportedCapabilities,
+            clientMin: clientMin,
+            clientMax: clientMax,
+            clientCapabilities: clientCapabilities
+        )
+    }
+
+    private func negotiateHandshakeOrReject(
+        v: Int,
+        protocolVersion clientPV: Int?,
+        minProtocolVersion clientMinPV: Int?,
+        capabilities: [String]?,
+        connectionId: UUID,
+        connection: NWConnection
+    ) -> (version: Int, capabilities: Set<String>)? {
+        let clientMax = clientPV ?? v
+        let clientMin = clientMinPV ?? v
+        guard let negotiated = negotiateSession(
+            clientMax: clientMax,
+            clientMin: clientMin,
+            clientCapabilities: capabilities
+        ) else {
+            sendErrorAndClose(
+                .protocolError,
+                v: protocolVersion,
+                message: "Incompatible protocol version (client \(clientMin)...\(clientMax), host \(minProtocolVersion)...\(protocolVersion)).",
+                connectionId: connectionId,
+                over: connection
+            )
+            return nil
+        }
+        return negotiated
+    }
+
+    private func registerAuthenticatedSession(
+        device: PairedDevice,
+        negotiated: (version: Int, capabilities: Set<String>),
+        connectionId: UUID,
+        session: inout ClientSession
+    ) -> ConnectedClientInfo {
+        let info = ConnectedClientInfo(
+            id: device.clientId,
+            deviceName: device.deviceName,
+            platform: device.platform,
+            connectedAt: session.connectedAt,
+            lastActivityAt: Date(),
+            negotiatedProtocolVersion: negotiated.version,
+            negotiatedCapabilities: negotiated.capabilities
+        )
+        session.clientInfo = info
+        session.negotiatedProtocolVersion = negotiated.version
+        session.negotiatedCapabilities = negotiated.capabilities
+        sessions[connectionId] = session
+        return info
+    }
+
+    private func isPostAuthVersionValid(_ version: Int, for session: ClientSession) -> Bool {
+        version == session.negotiatedProtocolVersion ||
+        (version >= minProtocolVersion && version <= protocolVersion)
+    }
+
     private func handleIncomingData(_ data: Data, connectionId: UUID) async {
         guard var session = sessions[connectionId] else { return }
         session.lastActivityAt = Date()
@@ -296,57 +436,103 @@ public actor WebSocketServer {
         do {
             decoded = try InboundClientMessage.decode(from: data)
         } catch {
-            sendError(.protocolError, message: error.localizedDescription, over: session.connection)
+            if session.clientInfo == nil {
+                sendErrorAndClose(
+                    .protocolError,
+                    v: protocolVersion,
+                    message: error.localizedDescription,
+                    connectionId: connectionId,
+                    over: session.connection
+                )
+            } else {
+                sendError(
+                    .protocolError,
+                    v: session.negotiatedProtocolVersion,
+                    message: error.localizedDescription,
+                    over: session.connection
+                )
+            }
             return
         }
 
         switch decoded {
         case .authPair(let pairMsg):
+            guard let negotiated = negotiateHandshakeOrReject(
+                v: pairMsg.v,
+                protocolVersion: pairMsg.protocolVersion,
+                minProtocolVersion: pairMsg.minProtocolVersion,
+                capabilities: pairMsg.capabilities,
+                connectionId: connectionId,
+                connection: session.connection
+            ) else {
+                return
+            }
+
             let result = await pairingManager.exchangePairingCode(pairMsg)
             switch result {
             case .paired(let device):
-                let info = ConnectedClientInfo(
-                    id: device.clientId,
-                    deviceName: device.deviceName,
-                    platform: device.platform,
-                    connectedAt: session.connectedAt,
-                    lastActivityAt: Date()
+                let info = registerAuthenticatedSession(
+                    device: device,
+                    negotiated: negotiated,
+                    connectionId: connectionId,
+                    session: &session
                 )
-                session.clientInfo = info
-                sessions[connectionId] = session
                 let reply = AuthPairedMessage(
+                    v: negotiated.version,
                     hostId: tlsIdentity.hostId.uuidString,
                     hostName: hostName,
-                    deviceToken: device.deviceToken
+                    deviceToken: device.deviceToken,
+                    protocolVersion: negotiated.version,
+                    minProtocolVersion: minProtocolVersion,
+                    capabilities: negotiated.capabilities.sorted()
                 )
                 sendCodable(reply, over: session.connection)
                 await delegate?.server(self, didAuthenticateClient: info)
 
             case .error(let code, let message):
-                sendErrorAndClose(code, message: message, connectionId: connectionId, over: session.connection)
+                sendErrorAndClose(code, v: negotiated.version, message: message, connectionId: connectionId, over: session.connection)
             }
 
         case .authHello(let helloMsg):
+            guard let negotiated = negotiateHandshakeOrReject(
+                v: helloMsg.v,
+                protocolVersion: helloMsg.protocolVersion,
+                minProtocolVersion: helloMsg.minProtocolVersion,
+                capabilities: helloMsg.capabilities,
+                connectionId: connectionId,
+                connection: session.connection
+            ) else {
+                return
+            }
+
             if let device = await pairingManager.authenticate(helloMsg) {
-                let info = ConnectedClientInfo(
-                    id: device.clientId,
-                    deviceName: device.deviceName,
-                    platform: device.platform,
-                    connectedAt: session.connectedAt,
-                    lastActivityAt: Date()
+                let info = registerAuthenticatedSession(
+                    device: device,
+                    negotiated: negotiated,
+                    connectionId: connectionId,
+                    session: &session
                 )
-                session.clientInfo = info
-                sessions[connectionId] = session
-                let reply = AuthOkMessage(hostId: tlsIdentity.hostId.uuidString, hostName: hostName)
+                let reply = AuthOkMessage(
+                    v: negotiated.version,
+                    hostId: tlsIdentity.hostId.uuidString,
+                    hostName: hostName,
+                    protocolVersion: negotiated.version,
+                    minProtocolVersion: minProtocolVersion,
+                    capabilities: negotiated.capabilities.sorted()
+                )
                 sendCodable(reply, over: session.connection)
                 await delegate?.server(self, didAuthenticateClient: info)
             } else {
-                sendErrorAndClose(.invalidToken, message: "Device token is invalid or revoked.", connectionId: connectionId, over: session.connection)
+                sendErrorAndClose(.invalidToken, v: negotiated.version, message: "Device token is invalid or revoked.", connectionId: connectionId, over: session.connection)
             }
 
         case .controlEvent(let eventMsg):
             guard let clientInfo = session.clientInfo else {
                 sendErrorAndClose(.unauthenticated, message: "Authenticate before sending control events.", connectionId: connectionId, over: session.connection)
+                return
+            }
+            guard isPostAuthVersionValid(eventMsg.v, for: session) else {
+                sendError(.protocolError, v: session.negotiatedProtocolVersion, message: "Unsupported protocol version: \(eventMsg.v)", over: session.connection)
                 return
             }
             await delegate?.server(self, didReceiveControlEvent: eventMsg, from: clientInfo.id)
@@ -356,14 +542,29 @@ public actor WebSocketServer {
                 sendErrorAndClose(.unauthenticated, message: "Authenticate before selecting profiles.", connectionId: connectionId, over: session.connection)
                 return
             }
+            guard isPostAuthVersionValid(selectMsg.v, for: session) else {
+                sendError(.protocolError, v: session.negotiatedProtocolVersion, message: "Unsupported protocol version: \(selectMsg.v)", over: session.connection)
+                return
+            }
             await delegate?.server(self, didSelectProfile: selectMsg, from: clientInfo.id)
 
         case .ping(let pingMsg):
-            let pong = HeartbeatMessage(type: "pong", ts: pingMsg.ts)
+            if session.clientInfo != nil && !isPostAuthVersionValid(pingMsg.v, for: session) {
+                sendError(.protocolError, v: session.negotiatedProtocolVersion, message: "Unsupported protocol version: \(pingMsg.v)", over: session.connection)
+                return
+            }
+            let pongVersion = session.clientInfo != nil ? session.negotiatedProtocolVersion : 1
+            let pong = HeartbeatMessage(v: pongVersion, type: "pong", ts: pingMsg.ts)
             sendCodable(pong, over: session.connection)
 
-        case .pong:
-            break
+        case .pong(let pongMsg):
+            if session.clientInfo != nil && !isPostAuthVersionValid(pongMsg.v, for: session) {
+                sendError(.protocolError, v: session.negotiatedProtocolVersion, message: "Unsupported protocol version: \(pongMsg.v)", over: session.connection)
+                return
+            }
+
+        case .unknown(let type):
+            _ = type
         }
     }
 
@@ -375,17 +576,18 @@ public actor WebSocketServer {
         }
     }
 
-    private func sendError(_ code: AuthErrorCode, message: String, over connection: NWConnection) {
-        sendCodable(AuthErrorMessage(code: code, message: message), over: connection)
+    private func sendError(_ code: AuthErrorCode, v: Int = 1, message: String, over connection: NWConnection) {
+        sendCodable(AuthErrorMessage(v: v, code: code, message: message), over: connection)
     }
 
     private func sendErrorAndClose(
         _ code: AuthErrorCode,
+        v: Int = 1,
         message: String,
         connectionId: UUID,
         over connection: NWConnection
     ) {
-        guard let data = try? JSONEncoder().encode(AuthErrorMessage(code: code, message: message)) else {
+        guard let data = try? JSONEncoder().encode(AuthErrorMessage(v: v, code: code, message: message)) else {
             Task { await self.closeSession(connectionId: connectionId) }
             return
         }
