@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/protocol/deck_models.dart';
 import '../../core/transport/bonjour_discovery.dart';
+import '../../core/transport/deck_transport.dart';
 import '../deck/deck_controller.dart';
 
 class PairingScreen extends ConsumerStatefulWidget {
@@ -62,9 +64,39 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
       if (mounted) {
         setState(() {
           _isPairing = false;
-          _error = 'Pairing failed: $e';
+          _error = _formatPairingError(e);
         });
       }
+    }
+  }
+
+  String _formatPairingError(Object error) {
+    final transport = ref.read(deckControllerProvider).transport;
+    switch (transport.errorCode) {
+      case TransportErrorCode.protocolError:
+        return 'Incompatible protocol version — Update Macro Deck on your Mac or mobile device.';
+      case TransportErrorCode.tlsPinMismatch:
+        return 'TLS certificate mismatch — Generate a fresh QR code on your Mac to re-pair.';
+      case TransportErrorCode.hostIdentityMismatch:
+        return 'Host identity mismatch — Verify the target Mac and scan its QR code again.';
+      case TransportErrorCode.invalidToken:
+        return 'Device token invalid — Re-pair required.';
+      case TransportErrorCode.pairingError:
+        final msg = transport.message?.trim();
+        if (msg != null && msg.isNotEmpty) {
+          return msg;
+        }
+        return 'Invalid or expired pairing code — Generate a new QR code on your Mac.';
+      case TransportErrorCode.connectionFailed:
+        if (error is TimeoutException) {
+          return 'Pairing timed out — Ensure your Mac and phone are on the same local network.';
+        }
+        return transport.message ?? 'Could not reach Mac companion. Check Wi-Fi and try again.';
+      case TransportErrorCode.none:
+        if (error is TimeoutException) {
+          return 'Pairing timed out — Ensure your Mac and phone are on the same local network.';
+        }
+        return 'Could not complete pairing. Check your Mac companion and try again.';
     }
   }
 
@@ -226,49 +258,99 @@ class _PairingScreenState extends ConsumerState<PairingScreen> {
               ),
             )
           else
-            for (final host in _discovered)
-              Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF171B22),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.desktop_mac_rounded, color: Color(0xFF10B981)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            host.bonjourName,
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            for (final host in _discovered) ...[
+              Builder(
+                builder: (context) {
+                  final idPreview = host.hostId.substring(
+                    0,
+                    math.min(8, host.hostId.length),
+                  );
+                  final compatible = host.isProtocolCompatible();
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF171B22),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: compatible
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : const Color(0xFFEF4444).withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.desktop_mac_rounded,
+                          color: compatible
+                              ? const Color(0xFF10B981)
+                              : const Color(0xFFEF4444),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                host.bonjourName,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                compatible
+                                    ? '${host.host}:${host.port} • ID $idPreview'
+                                    : '${host.host}:${host.port} • ID $idPreview • Protocol v${host.minProtocolVersion}–v${host.protocolVersion}',
+                                style: TextStyle(
+                                  fontFamily: 'Menlo',
+                                  fontSize: 10,
+                                  color: compatible
+                                      ? Colors.white54
+                                      : const Color(0xFFFCA5A5),
+                                ),
+                              ),
+                            ],
                           ),
-                          Text(
-                            '${host.host}:${host.port} • ID ${host.hostId.substring(0, 8)}',
-                            style: const TextStyle(
+                        ),
+                        if (compatible)
+                          const Text(
+                            'SCAN QR',
+                            style: TextStyle(
                               fontFamily: 'Menlo',
-                              fontSize: 10,
-                              color: Colors.white54,
+                              fontSize: 9.5,
+                              color: Color(0xFFF59E0B),
+                            ),
+                          )
+                        else
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444).withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: const Color(0xFFEF4444).withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: const Text(
+                              'UPDATE REQ',
+                              style: TextStyle(
+                                fontFamily: 'Menlo',
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFFCA5A5),
+                              ),
                             ),
                           ),
-                        ],
-                      ),
+                      ],
                     ),
-                    const Text(
-                      'SCAN QR',
-                      style: TextStyle(
-                        fontFamily: 'Menlo',
-                        fontSize: 9.5,
-                        color: Color(0xFFF59E0B),
-                      ),
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
+            ],
         ],
       ),
     );
