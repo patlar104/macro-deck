@@ -9,3 +9,23 @@ regexTarget = "secret"
 regexes = [
   '''^P256\.Signing\.PrivateKey$''',
 ]
+
+[[allowlists]]
+description = "Synthetic placeholder tokens in protocol compatibility test fixtures"
+paths = [
+  '''^protocol/fixtures/compat/(legacy-v1-handshake|negotiated-handshake)\.json$''',
+]
+regexTarget = "secret"
+regexes = [
+  '''^((0123456789abcdef){2}|(fedcba9876543210){2})$''',
+]
+
+[[allowlists]]
+description = "Deterministic self-signed localhost test-only ECDSA keys in mobile loopback wss:// tests"
+paths = [
+  '''^apps/mobile/test/transport_test\.dart$''',
+]
+regexTarget = "secret"
+regexes = [
+  '''-----BEGIN PRIVATE KEY-----''',
+]
