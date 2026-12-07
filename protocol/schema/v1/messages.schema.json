@@ -10,12 +10,18 @@
       "required": ["v", "type", "clientId", "deviceName", "platform", "pairingCode"],
       "additionalProperties": false,
       "properties": {
-        "v": { "type": "integer", "const": 1 },
+        "v": { "type": "integer", "minimum": 1 },
         "type": { "type": "string", "const": "auth.pair" },
         "clientId": { "type": "string", "minLength": 1 },
         "deviceName": { "type": "string", "minLength": 1 },
         "platform": { "type": "string", "enum": ["ios", "android", "other"] },
-        "pairingCode": { "type": "string", "minLength": 6 }
+        "pairingCode": { "type": "string", "minLength": 6 },
+        "protocolVersion": { "type": "integer", "minimum": 1 },
+        "minProtocolVersion": { "type": "integer", "minimum": 1 },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
       }
     },
     {
@@ -24,11 +30,17 @@
       "required": ["v", "type", "hostId", "hostName", "deviceToken"],
       "additionalProperties": false,
       "properties": {
-        "v": { "type": "integer", "const": 1 },
+        "v": { "type": "integer", "minimum": 1 },
         "type": { "type": "string", "const": "auth.paired" },
         "hostId": { "type": "string" },
         "hostName": { "type": "string" },
-        "deviceToken": { "type": "string" }
+        "deviceToken": { "type": "string" },
+        "protocolVersion": { "type": "integer", "minimum": 1 },
+        "minProtocolVersion": { "type": "integer", "minimum": 1 },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
       }
     },
     {
@@ -37,12 +49,18 @@
       "required": ["v", "type", "clientId", "deviceName", "platform", "deviceToken"],
       "additionalProperties": false,
       "properties": {
-        "v": { "type": "integer", "const": 1 },
+        "v": { "type": "integer", "minimum": 1 },
         "type": { "type": "string", "const": "auth.hello" },
         "clientId": { "type": "string", "minLength": 1 },
         "deviceName": { "type": "string", "minLength": 1 },
         "platform": { "type": "string", "enum": ["ios", "android", "other"] },
-        "deviceToken": { "type": "string", "minLength": 16 }
+        "deviceToken": { "type": "string", "minLength": 16 },
+        "protocolVersion": { "type": "integer", "minimum": 1 },
+        "minProtocolVersion": { "type": "integer", "minimum": 1 },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
       }
     },
     {
@@ -51,10 +69,16 @@
       "required": ["v", "type", "hostId", "hostName"],
       "additionalProperties": false,
       "properties": {
-        "v": { "type": "integer", "const": 1 },
+        "v": { "type": "integer", "minimum": 1 },
         "type": { "type": "string", "const": "auth.ok" },
         "hostId": { "type": "string" },
-        "hostName": { "type": "string" }
+        "hostName": { "type": "string" },
+        "protocolVersion": { "type": "integer", "minimum": 1 },
+        "minProtocolVersion": { "type": "integer", "minimum": 1 },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
       }
     },
     {
@@ -63,7 +87,7 @@
       "required": ["v", "type", "code", "message"],
       "additionalProperties": false,
       "properties": {
-        "v": { "type": "integer", "const": 1 },
+        "v": { "type": "integer", "minimum": 1 },
         "type": { "type": "string", "const": "auth.error" },
         "code": {
           "type": "string",
@@ -99,6 +123,7 @@
           "items": {
             "type": "object",
             "required": ["id", "name"],
+            "additionalProperties": false,
             "properties": {
               "id": { "type": "string" },
               "name": { "type": "string" },
