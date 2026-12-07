@@ -34,6 +34,8 @@ IconData mapLogicalIcon(String? token) {
     case 'play.fill':
     case 'play.circle':
       return Icons.play_circle_fill_rounded;
+    case 'play.rectangle.fill':
+      return Icons.smart_display_rounded;
     case 'stop.fill':
       return Icons.stop_rounded;
     case 'backward.fill':

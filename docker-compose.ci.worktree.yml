@@ -6,4 +6,4 @@
 services:
   secrets:
     volumes:
-      - ${GIT_COMMON_DIR}:${GIT_COMMON_DIR}:ro
+      - ${GIT_COMMON_DIR:?GIT_COMMON_DIR must be set}:${GIT_COMMON_DIR}:ro

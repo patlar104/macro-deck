@@ -108,36 +108,45 @@ public actor WebSocketServer {
 
         self.listener = listener
 
-        let boundPort: UInt16 = try await withCheckedThrowingContinuation { continuation in
-            let resumed = LockedFlag()
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    if resumed.setOnce() {
-                        let actualPort = listener.port?.rawValue ?? requestedPort
-                        continuation.resume(returning: actualPort)
+        let boundPort: UInt16
+        do {
+            boundPort = try await withCheckedThrowingContinuation { continuation in
+                let resumed = LockedFlag()
+                listener.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready:
+                        if resumed.setOnce() {
+                            let actualPort = listener.port?.rawValue ?? requestedPort
+                            continuation.resume(returning: actualPort)
+                        }
+                    case .failed(let err):
+                        if resumed.setOnce() {
+                            continuation.resume(throwing: err)
+                        }
+                    case .cancelled:
+                        if resumed.setOnce() {
+                            continuation.resume(throwing: CancellationError())
+                        }
+                    default:
+                        break
                     }
-                case .failed(let err):
-                    if resumed.setOnce() {
-                        continuation.resume(throwing: err)
-                    }
-                case .cancelled:
-                    if resumed.setOnce() {
-                        continuation.resume(throwing: CancellationError())
-                    }
-                default:
-                    break
                 }
-            }
 
-            listener.newConnectionHandler = { [weak self] connection in
-                guard let self else { return }
-                Task {
-                    await self.accept(connection: connection)
+                listener.newConnectionHandler = { [weak self] connection in
+                    guard let self else { return }
+                    Task {
+                        await self.accept(connection: connection)
+                    }
                 }
-            }
 
-            listener.start(queue: networkQueue)
+                listener.start(queue: networkQueue)
+            }
+        } catch {
+            listener.cancel()
+            if self.listener === listener {
+                self.listener = nil
+            }
+            throw error
         }
 
         self.listeningPort = boundPort

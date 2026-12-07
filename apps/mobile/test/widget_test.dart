@@ -4,10 +4,12 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:macro_deck_mobile/core/config/app_flavor.dart';
 import 'package:macro_deck_mobile/core/haptics/tactile_engine.dart';
 import 'package:macro_deck_mobile/core/protocol/deck_models.dart';
 import 'package:macro_deck_mobile/features/deck/widgets/deck_grid.dart';
 import 'package:macro_deck_mobile/features/deck/widgets/hardware_button.dart';
+import 'package:macro_deck_mobile/features/deck/widgets/icon_mapper.dart';
 import 'package:macro_deck_mobile/features/deck/widgets/rotary_dial.dart';
 import 'package:macro_deck_mobile/features/deck/widgets/tactile_slider.dart';
 
@@ -72,6 +74,11 @@ void main() {
         expect(reencoded.id, profile.id);
         expect(reencoded.widgets.length, profile.widgets.length);
       }
+    });
+
+    test('maps logical icon tokens including play.rectangle.fill', () {
+      expect(mapLogicalIcon('play.rectangle.fill'), Icons.smart_display_rounded);
+      expect(mapLogicalIcon('unknown.icon.token'), Icons.grid_view_rounded);
     });
 
     test('parses valid macrodeck://pair URI and rejects invalid ones', () {
@@ -308,6 +315,45 @@ void main() {
       await p1.up();
       await tester.pump();
       expect(events.where((e) => e.widgetId == 'shift-btn' && e.event == ControlEventKind.release), hasLength(1));
+    });
+  });
+
+  group('App Flavors (Debug & Production)', () {
+    test('resolves dart-define, native flavor, and build-mode fallback', () {
+      expect(
+        MacroDeckFlavor.resolve(
+          dartDefineFlavor: 'prod',
+          nativeFlavor: 'debug',
+          isDebugBuild: true,
+        ),
+        MacroDeckFlavor.prod,
+      );
+      expect(
+        MacroDeckFlavor.resolve(
+          dartDefineFlavor: '',
+          nativeFlavor: 'debug',
+          isDebugBuild: false,
+        ),
+        MacroDeckFlavor.debug,
+      );
+      expect(
+        MacroDeckFlavor.resolve(
+          dartDefineFlavor: '',
+          nativeFlavor: 'prod',
+          isDebugBuild: true,
+        ),
+        MacroDeckFlavor.prod,
+      );
+      expect(
+        MacroDeckFlavor.resolve(
+          dartDefineFlavor: null,
+          nativeFlavor: null,
+          isDebugBuild: false,
+        ),
+        MacroDeckFlavor.prod,
+      );
+      expect(MacroDeckFlavor.prod.displayName, 'Macro Deck');
+      expect(MacroDeckFlavor.debug.displayName, 'Macro Deck Debug');
     });
   });
 }

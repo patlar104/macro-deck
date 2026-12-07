@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/config/app_flavor.dart';
 import 'features/deck/deck_screen.dart';
 
 void main() {
@@ -15,8 +16,9 @@ class MacroDeckApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final flavor = MacroDeckFlavor.current;
     return MaterialApp(
-      title: 'Macro Deck',
+      title: flavor.displayName,
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
         scaffoldBackgroundColor: const Color(0xFF0C0E12),

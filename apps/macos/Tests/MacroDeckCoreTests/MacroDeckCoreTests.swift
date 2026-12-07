@@ -1,8 +1,10 @@
-import CryptoKit
+import Crypto
 import Foundation
 import MacroDeckCore
 import Security
+import SwiftASN1
 import XCTest
+import X509
 
 final class MacroDeckCoreTests: XCTestCase {
 
@@ -359,6 +361,163 @@ final class MacroDeckCoreTests: XCTestCase {
         pairTask.cancel(with: .goingAway, reason: nil)
         try await Task.sleep(nanoseconds: 250_000_000)
         XCTAssertTrue(router.hotkeyExecutor.heldKeyCodes(for: "test-iphone").isEmpty)
+    }
+
+    // MARK: - 7. Side-by-Side Debug & Production Environments
+
+    func testEnvironmentSideBySideIsolationAndPrecedence() {
+        let prod = MacroDeckEnvironment.production
+        let debug = MacroDeckEnvironment.debug
+
+        XCTAssertEqual(prod.displayName, "Macro Deck")
+        XCTAssertEqual(debug.displayName, "Macro Deck Debug")
+        XCTAssertNotEqual(prod.bundleIdentifier, debug.bundleIdentifier)
+        XCTAssertEqual(prod.defaultPort, 9443)
+        XCTAssertEqual(debug.defaultPort, 9444)
+        XCTAssertNotEqual(prod.storageFolderName, debug.storageFolderName)
+        XCTAssertEqual(prod.bonjourHostName(baseName: "Studio Mac"), "Studio Mac")
+        XCTAssertEqual(debug.bonjourHostName(baseName: "Studio Mac"), "Studio Mac (Debug)")
+
+        // Process env var overrides Info.plist and bundle ID
+        XCTAssertEqual(
+            MacroDeckEnvironment.current(
+                infoDictionary: ["MacroDeckEnvironment": "debug"],
+                processEnvironment: ["MACRODECK_ENV": "prod"],
+                bundleIdentifier: "com.macrodeck.macos.debug",
+                compiledForDebug: true
+            ),
+            .production
+        )
+
+        // Info.plist overrides compiled default
+        XCTAssertEqual(
+            MacroDeckEnvironment.current(
+                infoDictionary: ["MacroDeckEnvironment": "prod"],
+                processEnvironment: [:],
+                bundleIdentifier: "com.macrodeck.macos",
+                compiledForDebug: true
+            ),
+            .production
+        )
+
+        // Bundle ID suffix fallback
+        XCTAssertEqual(
+            MacroDeckEnvironment.current(
+                infoDictionary: nil,
+                processEnvironment: [:],
+                bundleIdentifier: "com.macrodeck.macos.debug",
+                compiledForDebug: false
+            ),
+            .debug
+        )
+
+        // Port resolution precedence: env > Info.plist > default
+        XCTAssertEqual(
+            debug.resolvedPort(
+                infoDictionary: ["MacroDeckPort": 9555],
+                processEnvironment: ["MACRODECK_PORT": "9666"]
+            ),
+            9666
+        )
+        XCTAssertEqual(
+            debug.resolvedPort(
+                infoDictionary: ["MacroDeckPort": 9555],
+                processEnvironment: [:]
+            ),
+            9555
+        )
+        XCTAssertEqual(
+            prod.resolvedPort(infoDictionary: nil, processEnvironment: [:]),
+            9443
+        )
+    }
+
+    // MARK: - 8. X.509 Certificate Builder (swift-certificates / swift-crypto)
+
+    func testX509CertificateBuilderGeneratesValidRFC5280Certificate() throws {
+        let key = P256.Signing.PrivateKey()
+        let subSecondNow = Date(timeIntervalSince1970: 1_750_000_000.789)
+        let certDER = try X509CertificateBuilder.buildSelfSignedCertificate(
+            privateKey: key,
+            commonName: "MacroDeck-Test",
+            dnsNames: ["localhost", "studio-mac.local"],
+            ipAddresses: ["127.0.0.1", "::1"],
+            validForDays: 365,
+            now: subSecondNow
+        )
+
+        // Parses via Security.framework without Keychain writes
+        let secCert = SecCertificateCreateWithData(nil, certDER as CFData)
+        XCTAssertNotNil(secCert)
+
+        // Parses via swift-certificates Certificate(derEncoded:)
+        let parsed = try Certificate(derEncoded: Array(certDER))
+        XCTAssertEqual(parsed.version, .v3)
+        XCTAssertEqual(parsed.signatureAlgorithm, .ecdsaWithSHA256)
+
+        let expectedName = try DistinguishedName {
+            CommonName("MacroDeck-Test")
+        }
+        XCTAssertEqual(parsed.issuer, expectedName)
+        XCTAssertEqual(parsed.subject, expectedName)
+
+        // Whole-second notValidBefore rounding prevents sub-second handshake failures
+        XCTAssertEqual(parsed.notValidBefore, Date(timeIntervalSince1970: 1_750_000_000))
+        XCTAssertLessThanOrEqual(parsed.notValidBefore, subSecondNow)
+        XCTAssertEqual(
+            parsed.notValidAfter,
+            Date(timeIntervalSince1970: 1_750_000_000).addingTimeInterval(365 * 86_400)
+        )
+
+        // Extensions: BasicConstraints, KeyUsage, ExtendedKeyUsage, SANs (DNS + raw IPv4/IPv6 bytes)
+        XCTAssertEqual(try parsed.extensions.basicConstraints, .notCertificateAuthority)
+        XCTAssertEqual(try parsed.extensions.keyUsage, KeyUsage(digitalSignature: true))
+        XCTAssertEqual(try parsed.extensions.extendedKeyUsage, try ExtendedKeyUsage([.serverAuth]))
+
+        let san = try XCTUnwrap(try parsed.extensions.subjectAlternativeNames)
+        XCTAssertTrue(san.contains(.dnsName("localhost")))
+        XCTAssertTrue(san.contains(.dnsName("studio-mac.local")))
+        XCTAssertTrue(san.contains(.ipAddress(ASN1OctetString(contentBytes: [127, 0, 0, 1][...]))))
+        let ipv6Loopback: [UInt8] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+        XCTAssertTrue(san.contains(.ipAddress(ASN1OctetString(contentBytes: ipv6Loopback[...]))))
+
+        // PEM serialization round-trip
+        let pem = try X509CertificateBuilder.pemRepresentation(of: parsed)
+        XCTAssertTrue(pem.hasPrefix("-----BEGIN CERTIFICATE-----"))
+
+        // Invalid IP address is rejected explicitly
+        XCTAssertThrowsError(
+            try X509CertificateBuilder.buildSelfSignedCertificate(
+                privateKey: key,
+                commonName: "MacroDeck-BadIP",
+                ipAddresses: ["not-an-ip"]
+            )
+        )
+    }
+
+    @MainActor
+    func testCoordinatorStartAndStopCleansUpServerState() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macrodeck-coord-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let coordinator = try MacroDeckCoordinator(
+            environment: .debug,
+            storageDirectory: tempDir,
+            hostName: "CoordinatorTestMac"
+        )
+        XCTAssertFalse(coordinator.isServerRunning)
+        XCTAssertEqual(coordinator.listeningPort, 0)
+
+        await coordinator.start(port: 0)
+        XCTAssertTrue(coordinator.isServerRunning, "Coordinator failed to start: \(coordinator.serverError ?? "unknown")")
+        XCTAssertGreaterThan(coordinator.listeningPort, 0)
+        XCTAssertNil(coordinator.serverError)
+
+        await coordinator.stop()
+        XCTAssertFalse(coordinator.isServerRunning)
+        XCTAssertEqual(coordinator.listeningPort, 0)
+        XCTAssertTrue(coordinator.connectedClients.isEmpty)
     }
 }
 
