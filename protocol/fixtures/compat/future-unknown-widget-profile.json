@@ -1,0 +1,108 @@
+{
+  "schemaVersion": "2.0",
+  "id": "compat-future-profile",
+  "name": "Future Deck",
+  "icon": "desktopcomputer",
+  "isDefault": false,
+  "futureTopLevelField": {
+    "theme": "oled_dark",
+    "revision": 42
+  },
+  "matchRules": {
+    "bundleIds": ["com.example.FutureApp"],
+    "priority": 5,
+    "futureRuleFlag": true
+  },
+  "grid": {
+    "columns": 4,
+    "rows": 4,
+    "orientation": "portrait",
+    "gutterSpacing": 12
+  },
+  "widgets": [
+    {
+      "id": "btn-known-spotlight",
+      "type": "button",
+      "col": 0,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "SEARCH",
+        "sublabel": "⌘SPACE",
+        "icon": "magnifyingglass",
+        "accentColor": "#F59E0B",
+        "material": "anodized",
+        "futureCornerRadius": 16
+      },
+      "haptic": {
+        "profile": "mechanical_click",
+        "intensity": 0.9
+      },
+      "futureAnimation": "spring",
+      "bindings": {
+        "press": {
+          "type": "hotkey",
+          "key": "space",
+          "modifiers": ["cmd", "future_hyper"]
+        }
+      }
+    },
+    {
+      "id": "unknown-xy-pad",
+      "type": "xy_pad",
+      "col": 1,
+      "row": 0,
+      "colSpan": 2,
+      "rowSpan": 2,
+      "style": {
+        "label": "XY PAD",
+        "sublabel": "FUTURE",
+        "icon": "future.sensor.icon",
+        "accentColor": "#38BDF8",
+        "material": "carbon_fiber"
+      },
+      "haptic": {
+        "profile": "ultrasonic_pulse",
+        "intensity": 0.85
+      },
+      "config": {
+        "axes": ["x", "y"],
+        "returnToCenter": true
+      },
+      "bindings": {
+        "xyChange": {
+          "type": "oscSend",
+          "address": "/synth/cutoff",
+          "port": 9000
+        }
+      }
+    },
+    {
+      "id": "btn-known-mute",
+      "type": "toggle",
+      "col": 3,
+      "row": 0,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "MUTE",
+        "icon": "speaker.slash.fill",
+        "accentColor": "#EF4444",
+        "material": "matte"
+      },
+      "haptic": {
+        "profile": "soft_tap"
+      },
+      "config": {
+        "stateSource": "system.mute"
+      },
+      "bindings": {
+        "press": {
+          "type": "systemVolume",
+          "volumeMode": "toggleMute"
+        }
+      }
+    }
+  ]
+}
