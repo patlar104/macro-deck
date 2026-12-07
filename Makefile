@@ -57,11 +57,21 @@ docker-checks:
 		exit 1; \
 	}
 	docker compose -f docker-compose.ci.yml run --rm --build protocol
-	@if [ -f .git ]; then \
-		GIT_COMMON_DIR="$$(git rev-parse --path-format=absolute --git-common-dir)" \
-		docker compose -f docker-compose.ci.yml -f docker-compose.ci.worktree.yml run --rm secrets; \
+	@set -e; \
+	tmp_log="$$(mktemp)"; \
+	trap 'rm -f "$$tmp_log"' EXIT INT TERM; \
+	if [ -f .git ]; then \
+		GIT_COMMON_DIR="$$(git rev-parse --path-format=absolute --git-common-dir)"; \
+		test -n "$$GIT_COMMON_DIR" || { echo "Failed to resolve GIT_COMMON_DIR." >&2; exit 1; }; \
+		export GIT_COMMON_DIR; \
+		docker compose -f docker-compose.ci.yml -f docker-compose.ci.worktree.yml run --rm secrets >"$$tmp_log" 2>&1 || { rc=$$?; cat "$$tmp_log"; exit $$rc; }; \
 	else \
-		docker compose -f docker-compose.ci.yml run --rm secrets; \
+		docker compose -f docker-compose.ci.yml run --rm secrets >"$$tmp_log" 2>&1 || { rc=$$?; cat "$$tmp_log"; exit $$rc; }; \
+	fi; \
+	cat "$$tmp_log"; \
+	if grep -qE '(^|[[:space:]])0 commits scanned\.|fatal: not a git repository' "$$tmp_log"; then \
+		echo "Error: gitleaks failed to scan git history (0 commits scanned)." >&2; \
+		exit 1; \
 	fi
 
 ci: protocol-check secrets-check macos-build macos-test mobile-test
