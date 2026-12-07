@@ -40,6 +40,7 @@ class DeckAppState {
     bool clearPairedHost = false,
     DeckProfile? activeProfile,
     ActiveAppInfo? activeApp,
+    bool clearActiveApp = false,
     List<ProfileSummary>? availableProfiles,
     Map<String, DeckWidgetState>? widgetStates,
     double? hapticIntensity,
@@ -49,7 +50,7 @@ class DeckAppState {
     transport: transport ?? this.transport,
     pairedHost: clearPairedHost ? null : (pairedHost ?? this.pairedHost),
     activeProfile: activeProfile ?? this.activeProfile,
-    activeApp: activeApp ?? this.activeApp,
+    activeApp: clearActiveApp ? null : (activeApp ?? this.activeApp),
     availableProfiles: availableProfiles ?? this.availableProfiles,
     widgetStates: widgetStates ?? this.widgetStates,
     hapticIntensity: hapticIntensity ?? this.hapticIntensity,
@@ -72,6 +73,18 @@ final bonjourDiscoveryProvider = Provider<BonjourDiscoveryService>((ref) {
 
 final hostStorageProvider = Provider<HostStorage>((ref) => HostStorage());
 
+typedef DeckTransportFactory = DeckTransport Function(
+  BonjourDiscoveryService discovery,
+  void Function(PairedHost updatedHost) onHostEndpointUpdated,
+);
+
+final deckTransportFactoryProvider = Provider<DeckTransportFactory>((ref) {
+  return (discovery, onHostEndpointUpdated) => TlsWebSocketTransport(
+    endpointResolver: discovery,
+    onHostEndpointUpdated: onHostEndpointUpdated,
+  );
+});
+
 final deckControllerProvider =
     NotifierProvider<DeckController, DeckAppState>(DeckController.new);
 
@@ -85,10 +98,11 @@ class DeckController extends Notifier<DeckAppState> {
   DeckAppState build() {
     final discovery = ref.watch(bonjourDiscoveryProvider);
     final storage = ref.watch(hostStorageProvider);
+    final createTransport = ref.watch(deckTransportFactoryProvider);
 
-    _transport = TlsWebSocketTransport(
-      endpointResolver: discovery,
-      onHostEndpointUpdated: (updated) {
+    _transport = createTransport(
+      discovery,
+      (updated) {
         storage.savePairedHost(updated);
         state = state.copyWith(pairedHost: updated);
       },
@@ -164,6 +178,7 @@ class DeckController extends Notifier<DeckAppState> {
     await _updateWakeLock(false);
     state = state.copyWith(
       clearPairedHost: true,
+      clearActiveApp: true,
       activeProfile: buildDemoDeckProfile(),
       availableProfiles: const [],
       transport: const TransportState.disconnected('Unpaired — Sandbox mode'),
@@ -221,25 +236,50 @@ class DeckController extends Notifier<DeckAppState> {
             msg.profile.id != state.activeProfile.id) {
           haptics.profileSwitch();
         }
+        final interactiveIds = _interactiveWidgetIds(msg.profile);
+        final filteredInitial = <String, DeckWidgetState>{};
+        msg.initialState.forEach((widgetId, widgetState) {
+          if (interactiveIds.contains(widgetId)) {
+            filteredInitial[widgetId] = widgetState;
+          }
+        });
         state = state.copyWith(
           activeProfile: msg.profile,
           activeApp: msg.activeApp,
+          clearActiveApp: msg.activeApp == null,
           availableProfiles: msg.availableProfiles,
-          widgetStates: msg.initialState,
+          widgetStates: filteredInitial,
         );
       case StatePatchHostMessage():
-        final merged = Map<String, DeckWidgetState>.from(state.widgetStates);
+        if (msg.updates.isEmpty) return;
+        final interactiveIds = _interactiveWidgetIds(state.activeProfile);
+        Map<String, DeckWidgetState>? merged;
         msg.updates.forEach((widgetId, patch) {
-          final existing = merged[widgetId];
-          merged[widgetId] = existing != null ? existing.merge(patch) : patch;
+          if (!interactiveIds.contains(widgetId)) return;
+          final currentMap = merged ?? state.widgetStates;
+          final existing = currentMap[widgetId];
+          final next = existing != null ? existing.merge(patch) : patch;
+          if (existing != next) {
+            merged ??= Map<String, DeckWidgetState>.from(state.widgetStates);
+            merged![widgetId] = next;
+          }
         });
-        state = state.copyWith(widgetStates: merged);
+        if (merged != null) {
+          state = state.copyWith(widgetStates: merged);
+        }
       case HapticPreviewHostMessage():
         haptics.preview(msg.profile, intensity: msg.intensity);
+      case UnknownHostMessage():
+        break;
       default:
         break;
     }
   }
+
+  Set<String> _interactiveWidgetIds(DeckProfile profile) => {
+    for (final widget in profile.widgets)
+      if (widget.type != WidgetType.unknown) widget.id,
+  };
 
   Future<void> _updateWakeLock(bool enable) async {
     try {
