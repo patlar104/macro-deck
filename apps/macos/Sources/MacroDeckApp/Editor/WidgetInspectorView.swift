@@ -245,6 +245,7 @@ struct WidgetInspectorView: View {
         case .button, .toggle: return ["press"]
         case .rotaryDial: return ["turnCW", "turnCCW", "centerPress"]
         case .slider: return ["valueChange"]
+        case .unknown: return []
         }
     }
 
@@ -276,13 +277,16 @@ private struct ActionBindingEditor: View {
                     set: { raw in
                         if raw == "none" {
                             action = nil
-                        } else if let t = ActionType(rawValue: raw) {
+                        } else if let t = ActionType(rawValue: raw), t != .unknown {
                             action = DeckAction(type: t)
                         }
                     }
                 )) {
                     Text("None").tag("none")
-                    ForEach(ActionType.allCases, id: \.self) { t in
+                    if action?.type == .unknown {
+                        Text(action?.rawType ?? "unknown").tag(ActionType.unknown.rawValue)
+                    }
+                    ForEach(ActionType.editableCases, id: \.self) { t in
                         Text(t.rawValue).tag(t.rawValue)
                     }
                 }
@@ -375,6 +379,11 @@ private struct ActionBindingEditor: View {
                         set: { action?.command = $0 }
                     ))
                     .font(.caption.monospaced())
+
+                case .unknown:
+                    Text("Unsupported action type (\(current.rawType ?? "unknown"))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
