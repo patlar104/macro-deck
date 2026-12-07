@@ -219,7 +219,8 @@ class ValidateProtocolTests(unittest.TestCase):
             )
             swift_tests.parent.mkdir(parents=True)
             swift_tests.write_text(
-                f"let expected = {json.dumps(listed)}",
+                f"let expectedFiles = {json.dumps(listed)}\n"
+                f'let unrelated = tempDir.appendingPathComponent("{target.name}")\n',
                 encoding="utf-8",
             )
             proc = subprocess.run(
@@ -229,7 +230,7 @@ class ValidateProtocolTests(unittest.TestCase):
                 check=False,
             )
             self.assertIn(
-                f"protocol/fixtures/{target.name}: not listed in MacroDeckCoreTests.swift",
+                f"protocol/fixtures/{target.name}: not listed in MacroDeckCoreTests.swift expectedFiles",
                 proc.stdout,
             )
 

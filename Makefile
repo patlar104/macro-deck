@@ -54,7 +54,12 @@ docker-checks:
 		exit 1; \
 	}
 	docker compose -f docker-compose.ci.yml run --rm --build protocol
-	docker compose -f docker-compose.ci.yml run --rm secrets
+	@if [ -f .git ]; then \
+		GIT_COMMON_DIR="$$(git rev-parse --path-format=absolute --git-common-dir)" \
+		docker compose -f docker-compose.ci.yml -f docker-compose.ci.worktree.yml run --rm secrets; \
+	else \
+		docker compose -f docker-compose.ci.yml run --rm secrets; \
+	fi
 
 ci: protocol-check secrets-check macos-build macos-test mobile-test
 

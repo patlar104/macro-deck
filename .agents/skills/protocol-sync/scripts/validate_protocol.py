@@ -311,6 +311,11 @@ def parse_mapped_icons(icon_mapper_path: Path) -> set[str] | None:
     return set(re.findall(r"""case\s+['"]([^'"]+)['"]""", text))
 
 
+def extract_swift_expected_files(swift_tests_text: str) -> str | None:
+    match = re.search(r"\blet\s+expectedFiles\b[^=]*=\s*\[([^\]]*)\]", swift_tests_text, re.DOTALL)
+    return match.group(1) if match else None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate Macro Deck protocol schemas and fixtures.")
     parser.add_argument("--repo-root", type=Path, default=None, help="Path to repository root.")
@@ -392,15 +397,20 @@ def main(argv: list[str] | None = None) -> int:
     dart_tests_rel = "apps/mobile/test/widget_test.dart"
     swift_tests_text = read_text_safe(repo_root / swift_tests_rel)
     dart_tests_text = read_text_safe(repo_root / dart_tests_rel)
+    swift_expected_files_block: str | None = None
     if swift_tests_text is None:
         warnings.append(f"{swift_tests_rel}: missing or unreadable")
+    else:
+        swift_expected_files_block = extract_swift_expected_files(swift_tests_text)
+        if swift_expected_files_block is None:
+            warnings.append(f"{swift_tests_rel}: could not locate 'let expectedFiles = [...]' list")
     if dart_tests_text is None:
         warnings.append(f"{dart_tests_rel}: missing or unreadable")
 
     for filename, profile in loaded_profiles.items():
         exact_literal = re.compile(rf"""['"]{re.escape(filename)}['"]""")
-        if swift_tests_text is not None and not exact_literal.search(swift_tests_text):
-            warnings.append(f"protocol/fixtures/{filename}: not listed in MacroDeckCoreTests.swift")
+        if swift_expected_files_block is not None and not exact_literal.search(swift_expected_files_block):
+            warnings.append(f"protocol/fixtures/{filename}: not listed in MacroDeckCoreTests.swift expectedFiles")
         if dart_tests_text is not None and not exact_literal.search(dart_tests_text):
             warnings.append(f"protocol/fixtures/{filename}: not listed in apps/mobile/test/widget_test.dart")
 

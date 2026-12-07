@@ -24,7 +24,7 @@ services:
       GIT_CONFIG_KEY_0: "safe.directory"
       GIT_CONFIG_VALUE_0: "*"
     volumes:
-      # Standard clones keep .git inside '.'; linked git worktrees need the main .git dir mounted too
+      # Standard clones keep .git inside '.'; linked worktrees use docker-compose.ci.worktree.yml (auto-detected by `make docker-checks`)
       - .:/repo:ro
     # Modern 'git' subcommand (replaces deprecated 'detect') + explicit fail-fast --config
     command: ["git", "--config", "/repo/.gitleaks.toml", "--redact", "--verbose", "/repo"]
