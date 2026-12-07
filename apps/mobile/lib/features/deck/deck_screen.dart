@@ -86,11 +86,14 @@ class _TopHardwareBezel extends StatelessWidget {
       TransportConnectionStatus.disconnected => const Color(0xFF64748B),
     };
 
+    final isError = status == TransportConnectionStatus.error;
     final subtitle = appState.transport.isConnected
         ? (appState.activeApp != null
             ? '${appState.activeApp!.name} • ${appState.transport.latencyMs != null ? "${appState.transport.latencyMs}ms" : "TLS"}'
             : (appState.transport.hostName ?? 'Connected'))
-        : (appState.transport.message ?? 'Offline Sandbox');
+        : (isError
+            ? (appState.transport.message ?? 'Connection error')
+            : (appState.transport.message ?? 'Offline Sandbox'));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -181,7 +184,9 @@ class _TopHardwareBezel extends StatelessWidget {
                     style: TextStyle(
                       fontFamily: 'Menlo',
                       fontSize: 9.5,
-                      color: Colors.white.withValues(alpha: 0.5),
+                      color: isError
+                          ? const Color(0xFFFCA5A5)
+                          : Colors.white.withValues(alpha: 0.5),
                     ),
                   ),
                 ],
