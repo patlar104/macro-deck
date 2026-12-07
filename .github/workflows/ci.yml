@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  protocol-and-secrets:
+    name: Protocol Schema & Secret Scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12.16"
+
+      - name: Run protocol validator unit tests & fixture check
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/protocol-sync/scripts/test_validate_protocol.py
+          python3 .agents/skills/protocol-sync/scripts/validate_protocol.py
+
+      - name: Validate JSON Schemas (Draft 2020-12 metaschema + fixtures)
+        run: |
+          python3 -m pip install --quiet check-jsonschema==0.40.0
+          check-jsonschema --check-metaschema protocol/schema/v1/profile.schema.json protocol/schema/v1/messages.schema.json
+          check-jsonschema --schemafile protocol/schema/v1/profile.schema.json protocol/fixtures/*.json
+
+      - name: Scan for leaked secrets (Gitleaks)
+        # Official gitleaks action (free for personal repositories)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_VERSION: "8.30.1"
+
+  mobile:
+    name: Mobile (Flutter Analyze & Tests)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Flutter dependencies
+        working-directory: apps/mobile
+        run: flutter pub get
+
+      - name: Analyze and test mobile app
+        run: make mobile-test
+
+  macos:
+    name: macOS (Swift 6 Build & Tests)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build macOS targets
+        run: make macos-build
+
+      - name: Run macOS unit & loopback TLS tests
+        run: make macos-test

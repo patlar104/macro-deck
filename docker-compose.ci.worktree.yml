@@ -1,0 +1,9 @@
+# Optional Compose override for linked Git worktrees where '.git' is a file
+# pointing to a host git common directory outside the worktree root.
+# Usage (handled automatically by `make docker-checks`):
+#   GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir)" \
+#   docker compose -f docker-compose.ci.yml -f docker-compose.ci.worktree.yml run --rm secrets
+services:
+  secrets:
+    volumes:
+      - ${GIT_COMMON_DIR}:${GIT_COMMON_DIR}:ro

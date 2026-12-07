@@ -1,0 +1,16 @@
+{
+  "protocol-validator": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./scripts/protocol_post_edit_hook.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -13,3 +13,10 @@ apps/mobile/ios/Flutter/ephemeral/
 apps/mobile/ios/Pods/
 apps/mobile/android/.gradle/
 apps/mobile/android/local.properties
+
+# Python
+__pycache__/
+*.pyc
+
+# Local AI session state
+.github/copilot-memories.jsonl
