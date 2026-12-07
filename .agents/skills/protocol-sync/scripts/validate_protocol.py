@@ -85,7 +85,13 @@ def resolve_ref(
 
 
 def is_number(val: Any) -> bool:
-    return isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+    if isinstance(val, bool):
+        return False
+    if isinstance(val, int):
+        return True
+    if isinstance(val, float):
+        return math.isfinite(val)
+    return False
 
 
 def as_int(val: Any) -> int | None:

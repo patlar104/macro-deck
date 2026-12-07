@@ -184,6 +184,13 @@ class ValidateProtocolTests(unittest.TestCase):
             vp.validate_against_schema(invalid, {"type": "integer"}, schemas, "base.json", "n", errors)
             self.assertEqual(len(errors), 1, f"Expected error for {invalid!r}")
 
+        self.assertTrue(vp.is_number(10**400))
+        self.assertTrue(vp.is_number(3.14))
+        self.assertFalse(vp.is_number(True))
+        self.assertFalse(vp.is_number("1"))
+        self.assertFalse(vp.is_number(float("inf")))
+        self.assertFalse(vp.is_number(float("nan")))
+
         errors = []
         vp.validate_grid_geometry(
             {
