@@ -10,6 +10,10 @@ public struct PairedDevice: Codable, Sendable, Equatable, Identifiable {
     public var pairedAt: Date
     public var lastSeenAt: Date
 
+    private enum CodingKeys: String, CodingKey {
+        case clientId, deviceName, platform, deviceToken, pairedAt, lastSeenAt
+    }
+
     public init(
         clientId: String,
         deviceName: String,
@@ -24,6 +28,25 @@ public struct PairedDevice: Codable, Sendable, Equatable, Identifiable {
         self.deviceToken = deviceToken
         self.pairedAt = pairedAt
         self.lastSeenAt = lastSeenAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedId = try container.decode(String.self, forKey: .clientId)
+        let decodedToken = try container.decode(String.self, forKey: .deviceToken)
+        guard !decodedId.isEmpty, !decodedToken.isEmpty else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .clientId,
+                in: container,
+                debugDescription: "PairedDevice clientId and deviceToken must not be empty"
+            )
+        }
+        self.clientId = decodedId
+        self.deviceName = (try? container.decodeIfPresent(String.self, forKey: .deviceName)) ?? "Macro Deck Client"
+        self.platform = (try? container.decodeIfPresent(ClientPlatform.self, forKey: .platform)) ?? .other
+        self.deviceToken = decodedToken
+        self.pairedAt = (try? container.decodeIfPresent(Date.self, forKey: .pairedAt)) ?? Date()
+        self.lastSeenAt = (try? container.decodeIfPresent(Date.self, forKey: .lastSeenAt)) ?? self.pairedAt
     }
 }
 
@@ -57,8 +80,8 @@ public actor PairingManager {
         self.nowProvider = nowProvider
         try? FileManager.default.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: storageURL),
-           let decoded = try? JSONDecoder().decode([PairedDevice].self, from: data) {
-            for device in decoded {
+           let decoded = try? JSONDecoder().decode(LossyDecodableArray<PairedDevice>.self, from: data) {
+            for device in decoded.elements {
                 devices[device.clientId] = device
             }
         }
@@ -139,18 +162,25 @@ public actor PairingManager {
         hintHost: String,
         port: UInt16,
         fingerprintHex: String,
-        pairingCode: String
+        pairingCode: String,
+        protocolVersion: Int = MacroDeckProtocol.currentVersion,
+        minProtocolVersion: Int = MacroDeckProtocol.minSupportedVersion,
+        capabilities: [String] = MacroDeckProtocol.defaultSupportedCapabilities
     ) -> String {
         var components = URLComponents()
         components.scheme = "macrodeck"
         components.host = "pair"
-        components.queryItems = [
+        var items = [
             URLQueryItem(name: "id", value: hostId.uuidString),
             URLQueryItem(name: "bonjour", value: bonjourName),
             URLQueryItem(name: "hint", value: "\(hintHost):\(port)"),
             URLQueryItem(name: "fp", value: fingerprintHex),
-            URLQueryItem(name: "code", value: pairingCode)
+            URLQueryItem(name: "code", value: pairingCode),
+            URLQueryItem(name: "pv", value: "\(protocolVersion)"),
+            URLQueryItem(name: "minv", value: "\(minProtocolVersion)"),
         ]
+        items.append(URLQueryItem(name: "caps", value: capabilities.joined(separator: ",")))
+        components.queryItems = items
         return components.string ?? ""
     }
 
