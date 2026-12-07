@@ -2,32 +2,70 @@ import AppKit
 import MacroDeckCore
 import SwiftUI
 
+@MainActor
+final class MacroDeckAppDelegate: NSObject, NSApplicationDelegate {
+    var coordinator: MacroDeckCoordinator?
+    var listenPort: UInt16 = MacroDeckEnvironment.production.defaultPort
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard let coordinator else { return }
+        let port = listenPort
+        Task { @MainActor in
+            await coordinator.start(port: port)
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        guard let coordinator else { return }
+        // Safety invariant: release held modifier keys synchronously before process exit
+        coordinator.actionRouter.hotkeyExecutor.releaseAllHeldKeys()
+        Task { await coordinator.stop() }
+    }
+}
+
 @main
 struct MacroDeckApp: App {
+    @NSApplicationDelegateAdaptor(MacroDeckAppDelegate.self) private var appDelegate
+
+    private let environment: MacroDeckEnvironment
+    private let listenPort: UInt16
     @State private var coordinator: MacroDeckCoordinator?
+    @State private var launchAtLogin = LaunchAtLoginManager()
     @State private var bootError: String?
 
     init() {
+        let env = MacroDeckEnvironment.current()
+        let port = env.resolvedPort()
+        self.environment = env
+        self.listenPort = port
+
         do {
-            let coord = try MacroDeckCoordinator()
+            let coord = try MacroDeckCoordinator(environment: env)
             _coordinator = State(initialValue: coord)
+            appDelegate.coordinator = coord
+            appDelegate.listenPort = port
         } catch {
             _bootError = State(initialValue: error.localizedDescription)
         }
     }
 
     var body: some Scene {
-        MenuBarExtra("Macro Deck", systemImage: "dial.medium.fill") {
+        MenuBarExtra(environment.displayName, systemImage: environment.menuBarSymbolName) {
             if let coordinator {
-                MenuBarPopoverView(coordinator: coordinator)
-                    .task {
-                        if !coordinator.isServerRunning {
-                            await coordinator.start(port: 9443)
-                        }
+                MenuBarPopoverView(
+                    coordinator: coordinator,
+                    launchAtLogin: launchAtLogin,
+                    listenPort: listenPort
+                )
+                .task {
+                    launchAtLogin.refresh()
+                    if !coordinator.isServerRunning {
+                        await coordinator.start(port: listenPort)
                     }
+                }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Failed to start Macro Deck", systemImage: "exclamationmark.triangle.fill")
+                    Label("Failed to start \(environment.displayName)", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
                     Text(bootError ?? "Unknown error")
                         .font(.caption)
@@ -39,7 +77,7 @@ struct MacroDeckApp: App {
         }
         .menuBarExtraStyle(.window)
 
-        Window("Pair Phone", id: "pairing") {
+        Window(environment.windowTitle("Pair Phone"), id: "pairing") {
             if let coordinator {
                 PairingSheetView(coordinator: coordinator)
             }
@@ -47,7 +85,7 @@ struct MacroDeckApp: App {
         .windowResizability(.contentSize)
         .defaultSize(width: 440, height: 560)
 
-        Window("Macro Deck Studio", id: "editor") {
+        Window(environment.windowTitle("Macro Deck Studio"), id: "editor") {
             if let coordinator {
                 DeckEditorWindow(coordinator: coordinator)
             }
@@ -58,18 +96,30 @@ struct MacroDeckApp: App {
 
 struct MenuBarPopoverView: View {
     @Bindable var coordinator: MacroDeckCoordinator
+    @Bindable var launchAtLogin: LaunchAtLoginManager
+    let listenPort: UInt16
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             // Header
             HStack(spacing: 10) {
-                Image(systemName: "dial.medium.fill")
+                Image(systemName: coordinator.environment.menuBarSymbolName)
                     .font(.title2)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(coordinator.environment.isDebug ? .cyan : .orange)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Macro Deck")
-                        .font(.headline)
+                    HStack(spacing: 6) {
+                        Text(coordinator.environment.displayName)
+                            .font(.headline)
+                        if coordinator.environment.isDebug {
+                            Text("DEBUG")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.cyan)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(Color.cyan.opacity(0.16), in: Capsule())
+                        }
+                    }
                     HStack(spacing: 6) {
                         Circle()
                             .fill(coordinator.isServerRunning ? Color.green : Color.red)
@@ -241,12 +291,47 @@ struct MenuBarPopoverView: View {
                     .buttonStyle(.link)
                     .font(.caption)
                 }
+
+                HStack {
+                    Toggle(
+                        "Launch at Login",
+                        isOn: Binding(
+                            get: { launchAtLogin.isEnabled },
+                            set: { launchAtLogin.setEnabled($0) }
+                        )
+                    )
+                    .font(.caption)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .disabled(!launchAtLogin.isSupported)
+
+                    Spacer()
+
+                    if launchAtLogin.requiresApproval {
+                        Button("Approve in Settings") {
+                            launchAtLogin.openLoginItemsSettings()
+                        }
+                        .buttonStyle(.link)
+                        .font(.caption2)
+                    } else if !launchAtLogin.isSupported {
+                        Text("Requires .app bundle")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+
+                if let error = launchAtLogin.lastError {
+                    Text(error)
+                        .font(.caption2)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
 
             Divider()
 
             HStack {
-                Text("Host ID: \(coordinator.tlsIdentity.hostId.uuidString.prefix(8))")
+                Text("Host ID: \(coordinator.tlsIdentity.hostId.uuidString.prefix(8)) • :\(coordinator.listeningPort > 0 ? coordinator.listeningPort : listenPort)")
                     .font(.caption2.monospaced())
                     .foregroundStyle(.tertiary)
                 Spacer()

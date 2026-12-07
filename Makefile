@@ -1,35 +1,38 @@
 ROOT_DIR := $(CURDIR)
-MACOS_DIR := $(ROOT_DIR)/apps/macos
-MACOS_BUILD := $(MACOS_DIR)/.build
-MODULE_CACHE := $(MACOS_BUILD)/module-cache
-SPM_CACHE := $(MACOS_BUILD)/spm
+MACOS_BUILD := $(ROOT_DIR)/apps/macos/.build
 
-SWIFT_ENV := CLANG_MODULE_CACHE_PATH="$(MODULE_CACHE)" SWIFTPM_MODULECACHE_OVERRIDE="$(MODULE_CACHE)"
-SWIFT_FLAGS := --disable-sandbox --package-path "$(MACOS_DIR)" \
-	--cache-path "$(SPM_CACHE)/cache" \
-	--config-path "$(SPM_CACHE)/config" \
-	--security-path "$(SPM_CACHE)/security" \
-	-Xswiftc -module-cache-path -Xswiftc "$(MODULE_CACHE)"
-
-.PHONY: macos-build macos-test macos-run mobile-test mobile-ios protocol-check secrets-check docker-checks ci ci-docker clean
+.PHONY: macos-build macos-test macos-run macos-app-prod macos-app-debug macos-install-prod macos-install-debug macos-install-all mobile-test mobile-ios mobile-ios-prod mobile-ios-debug mobile-ios-install-prod mobile-ios-install-debug mobile-ios-install-all protocol-check secrets-check docker-checks ci ci-docker clean
 
 macos-build:
-	@mkdir -p "$(MODULE_CACHE)" "$(SPM_CACHE)"
-	$(SWIFT_ENV) swift build $(SWIFT_FLAGS)
+	./scripts/macos-swift.sh build
 
 macos-test:
-	@mkdir -p "$(MODULE_CACHE)" "$(SPM_CACHE)"
-	$(SWIFT_ENV) swift test $(SWIFT_FLAGS)
+	./scripts/macos-swift.sh test
 
 macos-run:
-	@mkdir -p "$(MODULE_CACHE)" "$(SPM_CACHE)"
-	$(SWIFT_ENV) swift run $(SWIFT_FLAGS) MacroDeckApp
+	./scripts/macos-swift.sh run MacroDeckApp
+
+macos-app-prod macos-app-debug: macos-app-%:
+	./scripts/package-macos-app.sh $*
+
+macos-install-prod macos-install-debug: macos-install-%:
+	./scripts/package-macos-app.sh $* --install
+
+macos-install-all: macos-install-prod macos-install-debug
 
 mobile-test:
 	cd apps/mobile && flutter analyze && flutter test
 
 mobile-ios:
 	cd apps/mobile && flutter build ios --simulator --no-codesign
+
+mobile-ios-prod mobile-ios-debug: mobile-ios-%:
+	./scripts/install-ios-app.sh $* --build-only
+
+mobile-ios-install-prod mobile-ios-install-debug: mobile-ios-install-%:
+	./scripts/install-ios-app.sh $*
+
+mobile-ios-install-all: mobile-ios-install-prod mobile-ios-install-debug
 
 protocol-check:
 	PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/protocol-sync/scripts/test_validate_protocol.py

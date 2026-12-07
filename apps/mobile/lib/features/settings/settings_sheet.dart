@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_flavor.dart';
 import '../../core/protocol/deck_models.dart';
 import '../deck/deck_controller.dart';
 
@@ -12,6 +13,7 @@ class SettingsSheet extends ConsumerWidget {
     final appState = ref.watch(deckControllerProvider);
     final controller = ref.read(deckControllerProvider.notifier);
     final haptics = ref.read(tactileEngineProvider);
+    final flavor = MacroDeckFlavor.current;
 
     return SafeArea(
       child: Padding(
@@ -108,6 +110,24 @@ class SettingsSheet extends ConsumerWidget {
                 ],
               ),
             ],
+            const Divider(color: Colors.white12, height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  flavor.displayName,
+                  style: const TextStyle(fontSize: 11, color: Colors.white54),
+                ),
+                Text(
+                  '${flavor.shortLabel} • ${MacroDeckFlavor.buildModeLabel}',
+                  style: const TextStyle(
+                    fontFamily: 'Menlo',
+                    fontSize: 10,
+                    color: Colors.white38,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),

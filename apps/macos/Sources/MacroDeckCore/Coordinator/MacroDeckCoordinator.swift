@@ -6,6 +6,7 @@ import Observation
 @MainActor
 @Observable
 public final class MacroDeckCoordinator: WebSocketServerDelegate {
+    public let environment: MacroDeckEnvironment
     public let storageDirectory: URL
     public let tlsIdentity: TLSIdentityManager
     public let pairingManager: PairingManager
@@ -32,23 +33,32 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
 
     private var contextWatcher: AppContextWatcher?
     private var editorPushTask: Task<Void, Never>?
+    private var isStartingServer: Bool = false
 
     public init(
-        storageDirectory: URL = MacroDeckCoordinator.defaultStorageDirectory(),
-        fixturesDirectory: URL? = MacroDeckCoordinator.locateWorkspaceFixtures()
+        environment: MacroDeckEnvironment = .production,
+        storageDirectory: URL? = nil,
+        fixturesDirectory: URL? = nil,
+        hostName: String? = nil
     ) throws {
-        self.storageDirectory = storageDirectory
-        try FileManager.default.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
+        let resolvedStorage = storageDirectory ?? environment.storageDirectory()
+        let resolvedFixtures = fixturesDirectory ?? MacroDeckCoordinator.locateWorkspaceFixtures()
+        let resolvedHostName = hostName ?? environment.bonjourHostName()
 
-        self.tlsIdentity = try TLSIdentityManager.loadOrCreate(in: storageDirectory)
-        self.pairingManager = PairingManager(storageDirectory: storageDirectory)
+        self.environment = environment
+        self.storageDirectory = resolvedStorage
+        try FileManager.default.createDirectory(at: resolvedStorage, withIntermediateDirectories: true)
+
+        self.tlsIdentity = try TLSIdentityManager.loadOrCreate(in: resolvedStorage)
+        self.pairingManager = PairingManager(storageDirectory: resolvedStorage)
         self.profileStore = try ProfileStore(
-            profilesDirectory: storageDirectory.appendingPathComponent("profiles", isDirectory: true),
-            seedFixturesDirectory: fixturesDirectory
+            profilesDirectory: resolvedStorage.appendingPathComponent("profiles", isDirectory: true),
+            seedFixturesDirectory: resolvedFixtures
         )
         self.audioExecutor = CoreAudioExecutor()
         self.actionRouter = ActionRouter(audioController: audioExecutor)
         self.server = WebSocketServer(
+            hostName: resolvedHostName,
             tlsIdentity: tlsIdentity,
             pairingManager: pairingManager
         )
@@ -80,6 +90,10 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
     }
 
     public func start(port: UInt16 = 0) async {
+        guard !isServerRunning, !isStartingServer else { return }
+        isStartingServer = true
+        defer { isStartingServer = false }
+
         await server.setDelegate(self)
         do {
             let boundPort = try await server.start(port: port, advertiseBonjour: true)
@@ -286,18 +300,18 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
         )
     }
 
-    public static func defaultStorageDirectory() -> URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return appSupport.appendingPathComponent("MacroDeck", isDirectory: true)
+    public static func defaultStorageDirectory(for environment: MacroDeckEnvironment = .production) -> URL {
+        environment.storageDirectory()
     }
 
-    public static func locateWorkspaceFixtures() -> URL? {
+    public static func locateWorkspaceFixtures(bundle: Bundle = .main) -> URL? {
+        var candidates: [URL] = []
+        if let resourceURL = bundle.resourceURL {
+            candidates.append(resourceURL.appendingPathComponent("fixtures", isDirectory: true))
+        }
         let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-        let candidates = [
-            cwd.appendingPathComponent("protocol/fixtures", isDirectory: true),
-            cwd.appendingPathComponent("../../protocol/fixtures", isDirectory: true)
-        ]
+        candidates.append(cwd.appendingPathComponent("protocol/fixtures", isDirectory: true))
+        candidates.append(cwd.appendingPathComponent("../../protocol/fixtures", isDirectory: true))
         return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 }

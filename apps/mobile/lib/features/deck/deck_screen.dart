@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/app_flavor.dart';
 import '../../core/transport/deck_transport.dart';
 import '../pairing/pairing_screen.dart';
 import '../settings/settings_sheet.dart';
@@ -147,6 +148,28 @@ class _TopHardwareBezel extends StatelessWidget {
                             Icons.keyboard_arrow_down_rounded,
                             size: 16,
                             color: Colors.white54,
+                          ),
+                        ),
+                      if (MacroDeckFlavor.current.isDebug)
+                        Container(
+                          margin: const EdgeInsets.only(left: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF06B6D4).withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: const Color(0xFF06B6D4).withValues(alpha: 0.5),
+                            ),
+                          ),
+                          child: const Text(
+                            'DEBUG',
+                            style: TextStyle(
+                              fontFamily: 'Menlo',
+                              fontSize: 8.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.6,
+                              color: Color(0xFF22D3EE),
+                            ),
                           ),
                         ),
                     ],

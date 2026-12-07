@@ -360,6 +360,75 @@ final class MacroDeckCoreTests: XCTestCase {
         try await Task.sleep(nanoseconds: 250_000_000)
         XCTAssertTrue(router.hotkeyExecutor.heldKeyCodes(for: "test-iphone").isEmpty)
     }
+
+    // MARK: - 7. Side-by-Side Debug & Production Environments
+
+    func testEnvironmentSideBySideIsolationAndPrecedence() {
+        let prod = MacroDeckEnvironment.production
+        let debug = MacroDeckEnvironment.debug
+
+        XCTAssertEqual(prod.displayName, "Macro Deck")
+        XCTAssertEqual(debug.displayName, "Macro Deck Debug")
+        XCTAssertNotEqual(prod.bundleIdentifier, debug.bundleIdentifier)
+        XCTAssertEqual(prod.defaultPort, 9443)
+        XCTAssertEqual(debug.defaultPort, 9444)
+        XCTAssertNotEqual(prod.storageFolderName, debug.storageFolderName)
+        XCTAssertEqual(prod.bonjourHostName(baseName: "Studio Mac"), "Studio Mac")
+        XCTAssertEqual(debug.bonjourHostName(baseName: "Studio Mac"), "Studio Mac (Debug)")
+
+        // Process env var overrides Info.plist and bundle ID
+        XCTAssertEqual(
+            MacroDeckEnvironment.current(
+                infoDictionary: ["MacroDeckEnvironment": "debug"],
+                processEnvironment: ["MACRODECK_ENV": "prod"],
+                bundleIdentifier: "com.macrodeck.macos.debug",
+                compiledForDebug: true
+            ),
+            .production
+        )
+
+        // Info.plist overrides compiled default
+        XCTAssertEqual(
+            MacroDeckEnvironment.current(
+                infoDictionary: ["MacroDeckEnvironment": "prod"],
+                processEnvironment: [:],
+                bundleIdentifier: "com.macrodeck.macos",
+                compiledForDebug: true
+            ),
+            .production
+        )
+
+        // Bundle ID suffix fallback
+        XCTAssertEqual(
+            MacroDeckEnvironment.current(
+                infoDictionary: nil,
+                processEnvironment: [:],
+                bundleIdentifier: "com.macrodeck.macos.debug",
+                compiledForDebug: false
+            ),
+            .debug
+        )
+
+        // Port resolution precedence: env > Info.plist > default
+        XCTAssertEqual(
+            debug.resolvedPort(
+                infoDictionary: ["MacroDeckPort": 9555],
+                processEnvironment: ["MACRODECK_PORT": "9666"]
+            ),
+            9666
+        )
+        XCTAssertEqual(
+            debug.resolvedPort(
+                infoDictionary: ["MacroDeckPort": 9555],
+                processEnvironment: [:]
+            ),
+            9555
+        )
+        XCTAssertEqual(
+            prod.resolvedPort(infoDictionary: nil, processEnvironment: [:]),
+            9443
+        )
+    }
 }
 
 // MARK: - Test Doubles

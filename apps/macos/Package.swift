@@ -26,7 +26,10 @@ let package = Package(
         .executableTarget(
             name: "MacroDeckApp",
             dependencies: ["MacroDeckCore"],
-            path: "Sources/MacroDeckApp"
+            path: "Sources/MacroDeckApp",
+            linkerSettings: [
+                .linkedFramework("ServiceManagement")
+            ]
         ),
         .testTarget(
             name: "MacroDeckCoreTests",
