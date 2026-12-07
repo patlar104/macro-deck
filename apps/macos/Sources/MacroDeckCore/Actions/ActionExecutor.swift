@@ -474,6 +474,7 @@ public final class ActionRouter: @unchecked Sendable {
         clientId: String
     ) -> ActionExecutionResult {
         guard let widget = profile.widgets.first(where: { $0.id == event.widgetId }),
+              widget.type != .unknown,
               let bindings = widget.bindings else {
             return ActionExecutionResult()
         }
@@ -520,6 +521,9 @@ public final class ActionRouter: @unchecked Sendable {
                 bindingKey = nil
                 repeatCount = 0
             }
+        case .unknown:
+            bindingKey = nil
+            repeatCount = 0
         }
 
         guard let key = bindingKey, let action = bindings[key] else {
@@ -610,6 +614,9 @@ public final class ActionRouter: @unchecked Sendable {
             process.executableURL = URL(fileURLWithPath: "/bin/zsh")
             process.arguments = ["-lc", cmd]
             try? process.run()
+            return ActionExecutionResult()
+
+        case .unknown:
             return ActionExecutionResult()
         }
     }
