@@ -18,10 +18,10 @@ Always use the root `Makefile` targets rather than raw `swift build` / `swift te
 - `make macos-test` — Run macOS unit + loopback TLS `wss://` integration tests
 - `make mobile-test` — Run `flutter analyze && flutter test` in `apps/mobile`
 - `make mobile-ios` — Verify iOS simulator build (`--no-codesign`)
-- `make protocol-check` — Run protocol/fixture validator (plus `check-jsonschema` if installed)
+- `make protocol-check` — Run `.agents/` Python tests via `pytest` (with `unittest` fallback), protocol/fixture validator, and `check-jsonschema` (if installed)
 - `make ci` — Run full local CI suite (`protocol-check`, optional `secrets-check`, `macos-build`, `macos-test`, `mobile-test`)
-- `make docker-checks` — Run protocol/metaschema (`check-jsonschema`) and secret scan (`gitleaks`) in read-only Docker containers
-- `make ci-docker` — Run `docker-checks` in Docker plus native `macos-build`, `macos-test`, and `mobile-test`
+- `make docker-checks` — Run `.agents/` `pytest` tests, protocol/metaschema (`check-jsonschema`), and secret scan (`gitleaks`) in read-only Docker containers (automatically falls back to local `protocol-check` + `secrets-check` if Docker isn't installed/running; set `DOCKER_REQUIRED=1` to require Docker)
+- `make ci-docker` — Run `docker-checks` (with local fallback when Docker isn't running) plus native `macos-build`, `macos-test`, and `mobile-test`
 
 ## Non-Negotiable Security & Safety Invariants
 
@@ -34,6 +34,7 @@ Always use the root `Makefile` targets rather than raw `swift build` / `swift te
 - **macOS (`apps/macos`)**: Swift 6.0 (`macOS 14+`) with strict `Sendable` concurrency. Keep business logic, networking, security, and models in `MacroDeckCore`; keep SwiftUI views/editors in `MacroDeckApp`.
 - **Mobile (`apps/mobile`)**: Import `package:material_ui/material_ui.dart` (not `package:flutter/material.dart`) to match the existing app. Trigger local `TactileEngine` haptics immediately (<5ms) before awaiting network I/O.
 - **Protocol Changes**: Whenever editing `protocol/schema/v1/`, `protocol/fixtures/`, wire messages, widget/action types, or haptic profiles, use the `protocol-sync` skill (`.agents/skills/protocol-sync/SKILL.md`) to keep schemas, fixtures, Swift models, Dart models, `icon_mapper.dart`, and both test suites in sync. Note that `MacroDeckCoreTests.swift` and `widget_test.dart` list fixture filenames explicitly.
+- **Docs, Tooling & CI Changes**: Whenever editing `Makefile`, `scripts/`, `docker/`, `docker-compose.ci*.yml`, `.github/workflows/`, `pyproject.toml`, or `.agents/` hooks/scripts/skills, use the `docs-and-tooling-sync` skill (`.agents/skills/docs-and-tooling-sync/SKILL.md`) to keep docs, agent instructions, and CI/Docker configs aligned.
 
 ## JSON Schema & Fixture Validation
 
@@ -51,4 +52,9 @@ Always use the root `Makefile` targets rather than raw `swift build` / `swift te
 
 - Before starting multi-file refactors or broad edits, check `git status` so uncommitted work isn't mixed with new changes; suggest a branch or checkpoint commit when the working tree already has unrelated edits.
 - Never run destructive Git commands (`git reset --hard`, `git checkout -- .`, `git clean -f`, `git push --force`) without explicit user confirmation.
+
+## Local Environment & Secrets Hygiene
+
+- Never read user shell startup/config files (`~/.zshrc`, `~/.zprofile`, `~/.zshenv`, `~/.bashrc`, `~/.bash_profile`, `~/.secrets*`), `.env*` files (except `.env.example`/templates), `key.properties`/keystores, or dump the full environment (`env` / bare `printenv`).
+- Inspect toolchains using targeted commands instead (e.g., `flutter doctor -v`, `flutter config --list`, `printenv ANDROID_HOME JAVA_HOME`, `which -a flutter adb java`). Enforced automatically by `.agents/hooks.json` (`secrets-and-env-guard`).
 

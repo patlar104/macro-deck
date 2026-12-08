@@ -55,7 +55,7 @@ description: >-
 
 ## 6. Validate End-to-End
 
-1. Run the canonical protocol & schema validation target (runs validator unit tests, `validate_protocol.py --strict` for schemas/fixtures/grid/semantics/Swift-Dart enum sync/icon coverage, and Draft 2020-12 `check-jsonschema` checks when installed). Do **not** use ad-hoc `python3 -c` validation snippets:
+1. Run the canonical protocol & schema validation target (runs `.agents/` Python tests via `pytest` with `unittest` fallback, `validate_protocol.py --strict` for schemas/fixtures/grid/semantics/Swift-Dart enum sync/icon coverage, and Draft 2020-12 `check-jsonschema` checks when installed). Do **not** use ad-hoc `python3 -c` validation snippets:
 
    ```bash
    make protocol-check
