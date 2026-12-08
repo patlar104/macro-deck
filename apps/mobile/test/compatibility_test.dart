@@ -639,6 +639,91 @@ void main() {
       );
       expect(invalidHost.isProtocolCompatible(clientMin: 1, clientMax: 2), isFalse);
     });
+
+    test('QR PairingPayload and Bonjour TXT align on omitted minv and reject non-positive pv/minv', () async {
+      final fp = List.filled(64, 'a').join();
+
+      // QR: pv=2 without minv defaults minProtocolVersion to pv (2), matching Bonjour TXT
+      final qrV2OmittedMinv = PairingPayload.tryParse(
+        'macrodeck://pair?id=h1&bonjour=Mac&hint=127.0.0.1:9443&fp=$fp&code=123456&pv=2',
+      );
+      expect(qrV2OmittedMinv, isNotNull);
+      expect(qrV2OmittedMinv!.protocolVersion, 2);
+      expect(qrV2OmittedMinv.minProtocolVersion, 2);
+      expect(qrV2OmittedMinv.isProtocolCompatible(clientMin: 1, clientMax: 1), isFalse);
+      expect(qrV2OmittedMinv.isProtocolCompatible(clientMin: 1, clientMax: 2), isTrue);
+
+      // QR: explicit invalid pv or minv is rejected rather than silently coerced to 1
+      expect(
+        PairingPayload.tryParse(
+          'macrodeck://pair?id=h1&bonjour=Mac&hint=127.0.0.1:9443&fp=$fp&code=123456&pv=0',
+        ),
+        isNull,
+      );
+      expect(
+        PairingPayload.tryParse(
+          'macrodeck://pair?id=h1&bonjour=Mac&hint=127.0.0.1:9443&fp=$fp&code=123456&pv=2&minv=0',
+        ),
+        isNull,
+      );
+      expect(
+        PairingPayload.tryParse(
+          'macrodeck://pair?id=h1&bonjour=Mac&hint=127.0.0.1:9443&fp=$fp&code=123456&pv=abc',
+        ),
+        isNull,
+      );
+
+      // Bonjour TXT: pv=2 without minv -> minv=2; pv=0 or minv=0 -> incompatible (0)
+      final fakePlatform = _FakeBonsoirPlatform();
+      BonsoirPlatformInterface.instance = fakePlatform;
+
+      final svc = BonjourDiscoveryService();
+      addTearDown(svc.dispose);
+      await svc.startDiscovery();
+
+      final action = fakePlatform.createdActions.single;
+      action.emitEvent(BonsoirDiscoveryServiceResolvedEvent(
+        service: BonsoirService.ignoreNorms(
+          name: 'V2 Host',
+          type: '_macrodeck._tcp',
+          hostAddresses: ['192.168.1.51'],
+          port: 9443,
+          attributes: const {'id': 'v2-no-minv', 'v': '2', 'pv': '2'},
+        ),
+      ));
+      action.emitEvent(BonsoirDiscoveryServiceResolvedEvent(
+        service: BonsoirService.ignoreNorms(
+          name: 'Zero PV Host',
+          type: '_macrodeck._tcp',
+          hostAddresses: ['192.168.1.52'],
+          port: 9443,
+          attributes: const {'id': 'zero-pv', 'pv': '0'},
+        ),
+      ));
+      action.emitEvent(BonsoirDiscoveryServiceResolvedEvent(
+        service: BonsoirService.ignoreNorms(
+          name: 'Zero MinV Host',
+          type: '_macrodeck._tcp',
+          hostAddresses: ['192.168.1.53'],
+          port: 9443,
+          attributes: const {'id': 'zero-minv', 'pv': '2', 'minv': '0'},
+        ),
+      ));
+      await pumpEventQueue();
+
+      final v2Host = await svc.resolveHostById('v2-no-minv', bonjourName: 'V2 Host');
+      expect(v2Host?.protocolVersion, 2);
+      expect(v2Host?.minProtocolVersion, 2);
+      expect(v2Host?.isProtocolCompatible(clientMin: 1, clientMax: 1), isFalse);
+
+      final zeroPvHost = await svc.resolveHostById('zero-pv', bonjourName: 'Zero PV Host');
+      expect(zeroPvHost?.protocolVersion, 0);
+      expect(zeroPvHost?.isProtocolCompatible(clientMin: 1, clientMax: 2), isFalse);
+
+      final zeroMinvHost = await svc.resolveHostById('zero-minv', bonjourName: 'Zero MinV Host');
+      expect(zeroMinvHost?.minProtocolVersion, 0);
+      expect(zeroMinvHost?.isProtocolCompatible(clientMin: 1, clientMax: 2), isFalse);
+    });
   });
 
   group('UI Error Surfacing & Safety Guards', () {

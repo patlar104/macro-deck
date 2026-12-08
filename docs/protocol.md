@@ -29,8 +29,8 @@ macrodeck://pair?id=<hostId>&bonjour=<urlEncodedServiceName>&hint=<ip>:<port>&fp
   - `fp`: Full 64-character lowercase SHA-256 DER fingerprint of the host TLS certificate.
   - `code`: Short-lived (120s TTL), single-use pairing code exchanged over pinned `wss://` via `auth.pair` for a persisted 256-bit `deviceToken`.
 - Optional compatibility parameters:
-  - `pv`: Host's max `protocolVersion` (positive integer; defaults to `1` when omitted).
-  - `minv`: Host's `minProtocolVersion` (positive integer; defaults to `1` when omitted).
+  - `pv`: Host's max `protocolVersion` (positive integer; defaults to `1` when omitted; invalid non-positive values are rejected).
+  - `minv`: Host's `minProtocolVersion` (positive integer; defaults to `pv` when omitted, matching Bonjour TXT; invalid non-positive values are rejected).
   - `caps`: Comma-separated host capabilities list (omission is treated as baseline `v: 1` compatibility).
 - Parsers must remain 100% backwards-compatible with legacy URIs that omit `pv`, `minv`, and `caps`.
 

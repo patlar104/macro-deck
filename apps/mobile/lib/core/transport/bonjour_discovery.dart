@@ -89,14 +89,23 @@ class BonjourDiscoveryService implements HostEndpointResolver {
       return;
     }
 
-    final pvRaw = int.tryParse(
-      (service.attributes['pv'] ?? service.attributes['v'] ?? '').trim(),
-    );
-    final protocolVersion = (pvRaw != null && pvRaw >= 1) ? pvRaw : 1;
+    final pvAttr = (service.attributes['pv'] ?? service.attributes['v'])?.trim();
+    final int protocolVersion;
+    if (pvAttr == null || pvAttr.isEmpty) {
+      protocolVersion = 1;
+    } else {
+      final pvRaw = int.tryParse(pvAttr);
+      protocolVersion = (pvRaw != null && pvRaw >= 1) ? pvRaw : 0;
+    }
 
-    final minvRaw = int.tryParse((service.attributes['minv'] ?? '').trim());
-    final minProtocolVersion =
-        (minvRaw != null && minvRaw >= 1) ? minvRaw : protocolVersion;
+    final minvAttr = service.attributes['minv']?.trim();
+    final int minProtocolVersion;
+    if (minvAttr == null || minvAttr.isEmpty) {
+      minProtocolVersion = protocolVersion;
+    } else {
+      final minvRaw = int.tryParse(minvAttr);
+      minProtocolVersion = (minvRaw != null && minvRaw >= 1) ? minvRaw : 0;
+    }
 
     final capsRaw = service.attributes['caps'];
     final capabilities = capsRaw

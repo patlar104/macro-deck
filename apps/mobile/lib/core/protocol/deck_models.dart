@@ -782,10 +782,25 @@ class PairingPayload {
       return null;
     }
 
-    final pvRaw = int.tryParse(q['pv'] ?? '');
-    final pv = (pvRaw != null && pvRaw >= 1) ? pvRaw : 1;
-    final minvRaw = int.tryParse(q['minv'] ?? '');
-    final minv = (minvRaw != null && minvRaw >= 1) ? minvRaw : 1;
+    final pvAttr = q['pv']?.trim();
+    final int pv;
+    if (pvAttr == null || pvAttr.isEmpty) {
+      pv = 1;
+    } else {
+      final pvRaw = int.tryParse(pvAttr);
+      if (pvRaw == null || pvRaw < 1) return null;
+      pv = pvRaw;
+    }
+
+    final minvAttr = q['minv']?.trim();
+    final int minv;
+    if (minvAttr == null || minvAttr.isEmpty) {
+      minv = pv;
+    } else {
+      final minvRaw = int.tryParse(minvAttr);
+      if (minvRaw == null || minvRaw < 1) return null;
+      minv = minvRaw;
+    }
     final capsRaw = q['caps'];
     final caps = capsRaw
         ?.split(',')
