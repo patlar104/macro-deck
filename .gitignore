@@ -19,5 +19,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
+# IDE
+.idea/
+
 # Local AI session state
 .github/copilot-memories.jsonl

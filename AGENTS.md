@@ -18,6 +18,9 @@ Always use the root `Makefile` targets rather than raw `swift build` / `swift te
 - `make macos-test` — Run macOS unit + loopback TLS `wss://` integration tests
 - `make mobile-test` — Run `flutter analyze && flutter test` in `apps/mobile`
 - `make mobile-ios` — Verify iOS simulator build (`--no-codesign`)
+- `make mobile-android` — Verify Android debug APK build (`dev` flavor)
+- `make mobile-android-prod` / `make mobile-android-debug` — Build standalone Android release APKs (`prod` / `dev` flavors)
+- `make mobile-android-install-all` — Build and install both Android APKs onto a connected device/emulator via `adb`
 - `make protocol-check` — Run `.agents/` Python tests via `pytest` (with `unittest` fallback), protocol/fixture validator, and `check-jsonschema` (if installed)
 - `make ci` — Run full local CI suite (`protocol-check`, optional `secrets-check`, `macos-build`, `macos-test`, `mobile-test`)
 - `make docker-checks` — Run `.agents/` `pytest` tests, protocol/metaschema (`check-jsonschema`), and secret scan (`gitleaks`) in read-only Docker containers (automatically falls back to local `protocol-check` + `secrets-check` if Docker isn't installed/running; set `DOCKER_REQUIRED=1` to require Docker)

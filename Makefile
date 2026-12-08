@@ -1,7 +1,7 @@
 ROOT_DIR := $(CURDIR)
 MACOS_BUILD := $(ROOT_DIR)/apps/macos/.build
 
-.PHONY: macos-build macos-test macos-run macos-app-prod macos-app-debug macos-install-prod macos-install-debug macos-install-all mobile-test mobile-ios mobile-ios-prod mobile-ios-debug mobile-ios-install-prod mobile-ios-install-debug mobile-ios-install-all protocol-check secrets-check docker-checks ci ci-docker clean
+.PHONY: macos-build macos-test macos-run macos-app-prod macos-app-debug macos-install-prod macos-install-debug macos-install-all mobile-test mobile-ios mobile-ios-prod mobile-ios-debug mobile-ios-install-prod mobile-ios-install-debug mobile-ios-install-all mobile-android mobile-android-prod mobile-android-debug mobile-android-install-prod mobile-android-install-debug mobile-android-install-all protocol-check secrets-check docker-checks ci ci-docker clean
 
 macos-build:
 	./scripts/macos-swift.sh build
@@ -33,6 +33,17 @@ mobile-ios-install-prod mobile-ios-install-debug: mobile-ios-install-%:
 	./scripts/install-ios-app.sh $*
 
 mobile-ios-install-all: mobile-ios-install-prod mobile-ios-install-debug
+
+mobile-android:
+	./scripts/install-android-app.sh debug --mode debug --build-only
+
+mobile-android-prod mobile-android-debug: mobile-android-%:
+	./scripts/install-android-app.sh $* --build-only
+
+mobile-android-install-prod mobile-android-install-debug: mobile-android-install-%:
+	./scripts/install-android-app.sh $*
+
+mobile-android-install-all: mobile-android-install-prod mobile-android-install-debug
 
 protocol-check:
 	@if command -v pytest >/dev/null 2>&1; then \

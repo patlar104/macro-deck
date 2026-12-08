@@ -80,20 +80,24 @@ class TactileHapticsPlugin(private val context: Context) : MethodChannel.MethodC
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val supported = v.areAllPrimitivesSupported(primitiveId)
-            if (supported) {
-                val effect = VibrationEffect.startComposition()
-                    .addPrimitive(primitiveId, scale.coerceIn(0.05f, 1f))
-                    .compose()
-                v.vibrate(effect)
-                return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val supported = v.areAllPrimitivesSupported(primitiveId)
+                if (supported) {
+                    val effect = VibrationEffect.startComposition()
+                        .addPrimitive(primitiveId, scale.coerceIn(0.05f, 1f))
+                        .compose()
+                    v.vibrate(effect)
+                    return
+                }
             }
-        }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val amp = (scale * 255f).roundToInt().coerceIn(1, 255)
-            v.vibrate(VibrationEffect.createOneShot(fallbackMs, amp))
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val amp = (scale * 255f).roundToInt().coerceIn(1, 255)
+                v.vibrate(VibrationEffect.createOneShot(fallbackMs, amp))
+            }
+        } catch (_: SecurityException) {
+            // Gracefully ignore if VIBRATE permission is unavailable on a restricted device.
         }
     }
 
@@ -101,16 +105,20 @@ class TactileHapticsPlugin(private val context: Context) : MethodChannel.MethodC
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK, VibrationEffect.Composition.PRIMITIVE_CLICK)
-        ) {
-            val effect = VibrationEffect.startComposition()
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.55f, 0)
-                .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.80f, 55)
-                .compose()
-            v.vibrate(effect)
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 10, 45, 14), intArrayOf(0, 120, 0, 190), -1))
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                v.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_TICK, VibrationEffect.Composition.PRIMITIVE_CLICK)
+            ) {
+                val effect = VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.55f, 0)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.80f, 55)
+                    .compose()
+                v.vibrate(effect)
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 10, 45, 14), intArrayOf(0, 120, 0, 190), -1))
+            }
+        } catch (_: SecurityException) {
+            // Gracefully ignore if VIBRATE permission is unavailable on a restricted device.
         }
     }
 }

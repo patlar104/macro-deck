@@ -23,7 +23,7 @@ A local TLS-pinned (`wss://`) macro controller pairing a native **macOS menu bar
 │       ├── <a href="apps/mobile/android/">android/</a>                 # Android runner and VibrationEffect plugin
 │       └── <a href="apps/mobile/test/">test/</a>                    # Unit and multi-touch widget tests
 ├── <a href="docs/">docs/</a>                            # Wire protocol, TLS pinning, and Bonjour anchoring spec
-├── <a href="scripts/">scripts/</a>                         # macOS build/packaging and iOS install scripts
+├── <a href="scripts/">scripts/</a>                         # macOS packaging and iOS/Android build & install scripts
 ├── <a href="docker/">docker/</a>                          # Containerized CI environment
 ├── <a href="Makefile">Makefile</a>                         # Local build, test, app packaging, install, and CI targets
 ├── <a href="docker-compose.ci.yml">docker-compose.ci.yml</a>            # Containerized CI checks (protocol validation, Gitleaks secret scan)
@@ -37,12 +37,13 @@ A local TLS-pinned (`wss://`) macro controller pairing a native **macOS menu bar
 
 ### 1. Standalone Install (Production & Debug Side-by-Side)
 
-Both macOS and iOS support independent **Production** and **Debug** installs so you can launch them directly from `~/Applications` / Spotlight / Launch at Login (macOS) and your iPhone Home Screen (iOS) without running a command or IDE.
+macOS, iOS, and Android all support independent **Production** and **Debug** installs so you can launch them directly from `~/Applications` / Spotlight / Launch at Login (macOS) and your phone's launcher / Home Screen (iOS & Android) without running a command or IDE.
 
 | Platform | Production | Debug |
 |---|---|---|
 | **macOS** | `~/Applications/Macro Deck.app` (`com.macrodeck.macos`, port `9443`, `~/Library/Application Support/MacroDeck`) | `~/Applications/Macro Deck Debug.app` (`com.macrodeck.macos.debug`, port `9444`, `~/Library/Application Support/MacroDeck-Debug`) |
 | **iOS** | **Macro Deck** (`com.macrodeck.macroDeckMobile`, scheme `prod`) | **Macro Deck Debug** (`com.macrodeck.macroDeckMobile.debug`, scheme `debug`) |
+| **Android** | **Macro Deck** (`com.macrodeck.macro_deck_mobile`, flavor `prod`) | **Macro Deck Debug** (`com.macrodeck.macro_deck_mobile.debug`, flavor `dev`) |
 
 ```bash
 # Build & install both macOS apps to ~/Applications
@@ -62,10 +63,20 @@ make mobile-ios-install-prod
 make mobile-ios-install-debug
 make mobile-ios-prod
 make mobile-ios-debug
+
+# Build & install standalone Android APKs onto a connected device or emulator (AOT Release builds)
+make mobile-android-install-all
+
+# Or build/install individually:
+make mobile-android-install-prod
+make mobile-android-install-debug
+make mobile-android-prod
+make mobile-android-debug
 ```
 
 - **macOS**: Open **Macro Deck** (or **Macro Deck Debug**) from Spotlight or `~/Applications`. The `wss://` server starts automatically on launch, and you can toggle **Launch at Login** directly inside the menu bar popover. For extra options (like `--open`), use [`scripts/package-macos-app.sh`](scripts/package-macos-app.sh).
 - **iOS**: Installing with `--mode release` (default for `make mobile-ios-install-*`) creates standalone AOT builds that launch directly from the iPhone Home Screen without a USB cable or IDE. For extra options (like `--mode`, `--device`, or `--launch`), use [`scripts/install-ios-app.sh`](scripts/install-ios-app.sh).
+- **Android**: Installing with `--mode release` (default for `make mobile-android-install-*`) builds standalone AOT APKs using Android Gradle flavors (`prod` / `dev`) and installs via `adb`. Optional release keystore signing is supported via `apps/mobile/android/key.properties` (gitignored); without it, local builds fall back to debug signing. For extra options (`--mode`, `--device`, `--launch`), use [`scripts/install-android-app.sh`](scripts/install-android-app.sh).
 
 ### 2. Development Run (IDE / Hot Reload)
 
@@ -80,7 +91,7 @@ make macos-run
 cd apps/mobile && flutter run --flavor debug
 
 # Mobile Controller (Android with hot reload)
-cd apps/mobile && flutter run
+cd apps/mobile && flutter run --flavor dev
 ```
 - Click the dial icon in the macOS menu bar → grant **Accessibility** permission when prompted (required for global hotkeys and event-driven `AXObserver` window-title matching).
 - Click **Pair Phone** to display the TLS-pinned QR code, or **Deck Editor** to visually design layouts and push changes live.
@@ -94,6 +105,7 @@ cd apps/mobile && flutter run
 | **macOS** | `make macos-test` | [MacroDeckCoreTests.swift](apps/macos/Tests/MacroDeckCoreTests/MacroDeckCoreTests.swift) — fixture round-trip & `clientSanitized()` binding stripping, ECDSA P-256 TLS identity persistence, pairing lifecycle, context matching, modifier `keyUp` safety, `ProfileStore` watch behavior, loopback `wss://` integration, and `prod`/`debug` isolation |
 | **Mobile** | `make mobile-test` | `flutter analyze` + [widget_test.dart](apps/mobile/test/widget_test.dart) — shared fixture decoding, icon mapping, `macrodeck://pair` URI parsing, rotary angle/detent math, pointer-cancel release, slider anti-jitter, simultaneous multi-touch `DeckGrid` chording, and flavor resolution |
 | **iOS Build** | `make mobile-ios` | iOS simulator native build verification (`flutter build ios --simulator --no-codesign`) |
+| **Android Build** | `make mobile-android` | Android debug APK native build verification (`dev` flavor, `minSdk` 24+) |
 | **Protocol** | `make protocol-check` | `pytest` across `.agents/` ([test_validate_protocol.py](.agents/skills/protocol-sync/scripts/test_validate_protocol.py) + [test_secrets_pre_tool_guard.py](.agents/scripts/test_secrets_pre_tool_guard.py), with `unittest` fallback), [validate_protocol.py](.agents/skills/protocol-sync/scripts/validate_protocol.py) cross-language fixture/icon sync, and `check-jsonschema` Draft 2020-12 checks (if installed) |
 | **Secrets** | `make secrets-check` | Local `gitleaks` repository secret scan using [`.gitleaks.toml`](.gitleaks.toml) (if installed) |
 | **Docker CI** | `make docker-checks` | Runs `.agents/` `pytest` tests, `protocol-check` (`check-jsonschema` + validator), and `secrets-check` (`gitleaks`) in read-only, network-disabled containers ([`docker-compose.ci.yml`](docker-compose.ci.yml)); automatically falls back to local `protocol-check` + `secrets-check` if Docker isn't installed or running (set `DOCKER_REQUIRED=1` to require Docker) |
@@ -104,6 +116,7 @@ make macos-build
 make macos-test
 make mobile-test
 make mobile-ios
+make mobile-android
 make protocol-check
 make secrets-check
 make docker-checks
