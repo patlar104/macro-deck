@@ -468,6 +468,24 @@ class ValidateProtocolTests(unittest.TestCase):
             self.assertIn("expected integer, got str", proc.stderr)
             self.assertIn("missing required property 'v'", proc.stderr)
 
+    def test_invalid_compat_fixture_json_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(REPO_ROOT / "protocol", root / "protocol")
+            compat_dir = root / "protocol" / "fixtures" / "compat"
+            compat_dir.mkdir(parents=True, exist_ok=True)
+            (compat_dir / "broken.json").write_text("{not valid json", encoding="utf-8")
+
+            proc = subprocess.run(
+                [sys.executable, str(VALIDATOR_PATH), "--repo-root", str(root)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("protocol/fixtures/compat/broken.json", proc.stderr)
+            self.assertIn("unreadable or invalid JSON", proc.stderr)
+
     def test_scoped_dart_fixture_list_and_comment_safe_icon_mapper(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

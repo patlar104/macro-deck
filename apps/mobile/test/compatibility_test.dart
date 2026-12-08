@@ -221,58 +221,84 @@ class _FakeDeckController extends DeckController {
 
 void main() {
   group('Compatibility Fixtures & Tolerant Decoding', () {
-    test('decodes compat fixtures (legacy-v1, negotiated-handshake, future-unknown-widget)', () {
+    test('decodes legacy/negotiated handshakes and future-unknown-widget compat fixture', () {
       final compatDir = Directory('../../protocol/fixtures/compat');
       expect(compatDir.existsSync(), isTrue);
 
-      // 1. legacy-v1-handshake.json
-      final legacyJson = jsonDecode(
-        File('${compatDir.path}/legacy-v1-handshake.json').readAsStringSync(),
-      ) as Map<String, dynamic>;
-
-      final legacyUri = legacyJson['legacyPairingUri'] as String;
+      // 1. Legacy v1 pairing URI and auth.ok payloads (omitting optional metadata)
+      final legacyFp = List.filled(64, 'a').join();
+      final legacyUri =
+          'macrodeck://pair?id=11111111-1111-4111-8111-111111111111'
+          '&bonjour=Studio%20Mac&hint=192.168.1.10:9443&fp=$legacyFp&code=123456';
       final legacyPayload = PairingPayload.tryParse(legacyUri);
       expect(legacyPayload, isNotNull);
       expect(legacyPayload!.protocolVersion, 1);
       expect(legacyPayload.minProtocolVersion, 1);
       expect(legacyPayload.capabilities, isNull);
 
-      final legacyAuthOk = HostMessage.decode(
-        jsonEncode(legacyJson['legacyHostAuthOk']),
-      ) as AuthOkHostMessage?;
+      final legacyAuthOk = HostMessage.decode(jsonEncode({
+        'v': 1,
+        'type': 'auth.ok',
+        'hostId': '11111111-1111-4111-8111-111111111111',
+        'hostName': 'Studio Mac',
+      })) as AuthOkHostMessage?;
       expect(legacyAuthOk, isNotNull);
       expect(legacyAuthOk!.v, 1);
       expect(legacyAuthOk.protocolVersion, isNull);
       expect(legacyAuthOk.minProtocolVersion, isNull);
       expect(legacyAuthOk.capabilities, isNull);
 
-      final expectedAuthOk = HostMessage.decode(
-        jsonEncode(legacyJson['expectedAuthOk']),
-      ) as AuthOkHostMessage?;
+      final expectedAuthOk = HostMessage.decode(jsonEncode({
+        'v': 1,
+        'type': 'auth.ok',
+        'hostId': '11111111-1111-4111-8111-111111111111',
+        'hostName': 'Studio Mac',
+        'protocolVersion': 1,
+        'minProtocolVersion': 1,
+        'capabilities': [
+          'context_switch',
+          'haptic_preview',
+          'live_feedback',
+          'macros',
+          'profile_sync',
+        ],
+      })) as AuthOkHostMessage?;
       expect(expectedAuthOk?.protocolVersion, 1);
       expect(expectedAuthOk?.capabilities, isNotNull);
 
-      // 2. negotiated-handshake.json
-      final negJson = jsonDecode(
-        File('${compatDir.path}/negotiated-handshake.json').readAsStringSync(),
-      ) as Map<String, dynamic>;
-
-      final compatSection = negJson['compatibleOverlap'] as Map<String, dynamic>;
-      final modernPayload = PairingPayload.tryParse(compatSection['pairingUri'] as String);
+      // 2. Negotiated multi-version pairing URI, auth.ok, and unknown future message
+      final modernUri =
+          'macrodeck://pair?id=11111111-1111-4111-8111-111111111111'
+          '&bonjour=Studio%20Mac&hint=192.168.1.10:9443&fp=$legacyFp&code=654321'
+          '&pv=2&minv=1&caps=profile_sync,context_switch,live_feedback,macros,haptic_preview,tolerant_grid';
+      final modernPayload = PairingPayload.tryParse(modernUri);
       expect(modernPayload, isNotNull);
       expect(modernPayload!.protocolVersion, 2);
       expect(modernPayload.minProtocolVersion, 1);
       expect(modernPayload.capabilities, contains('tolerant_grid'));
 
-      final negAuthOk = HostMessage.decode(
-        jsonEncode(compatSection['expectedAuthOk']),
-      ) as AuthOkHostMessage?;
+      final negAuthOk = HostMessage.decode(jsonEncode({
+        'v': 2,
+        'type': 'auth.ok',
+        'hostId': '11111111-1111-4111-8111-111111111111',
+        'hostName': 'Studio Mac',
+        'protocolVersion': 2,
+        'minProtocolVersion': 1,
+        'capabilities': ['live_feedback', 'profile_sync', 'tolerant_grid'],
+      })) as AuthOkHostMessage?;
       expect(negAuthOk, isNotNull);
       expect(negAuthOk!.v, 2);
       expect(negAuthOk.protocolVersion, 2);
       expect(negAuthOk.capabilities, ['live_feedback', 'profile_sync', 'tolerant_grid']);
 
-      final unknownMsg = HostMessage.decode(jsonEncode(negJson['unknownTopLevelMessage']));
+      final unknownMsg = HostMessage.decode(jsonEncode({
+        'v': 2,
+        'type': 'future.telemetry_batch',
+        'samples': [
+          {'cpu': 0.42, 'mem': 0.65},
+        ],
+        'extraNested': {'enabled': true},
+      }));
       expect(unknownMsg, isA<UnknownHostMessage>());
       expect((unknownMsg as UnknownHostMessage).type, 'future.telemetry_batch');
 

@@ -67,11 +67,17 @@ final class CompatibilityTests: XCTestCase {
         let sanitized = profile.clientSanitized()
         XCTAssertTrue(sanitized.widgets.allSatisfy { $0.bindings == nil })
 
-        // 2. legacy-v1-handshake.json
-        let legacyData = try Data(contentsOf: dir.appendingPathComponent("legacy-v1-handshake.json"))
-        let legacyObj = try XCTUnwrap(try JSONSerialization.jsonObject(with: legacyData) as? [String: Any])
-
-        let authPairData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(legacyObj["authPair"]))
+        // 2. Legacy v1 handshake payloads (omitting protocolVersion, minProtocolVersion, capabilities)
+        let authPairData = Data("""
+        {
+          "v": 1,
+          "type": "auth.pair",
+          "clientId": "legacy-ios-client-1",
+          "deviceName": "iPhone Legacy",
+          "platform": "ios",
+          "pairingCode": "123456"
+        }
+        """.utf8)
         if case .authPair(let pairMsg) = try InboundClientMessage.decode(from: authPairData) {
             XCTAssertEqual(pairMsg.v, 1)
             XCTAssertNil(pairMsg.protocolVersion)
@@ -81,7 +87,16 @@ final class CompatibilityTests: XCTestCase {
             XCTFail("Expected .authPair")
         }
 
-        let authHelloData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(legacyObj["authHello"]))
+        let authHelloData = Data("""
+        {
+          "v": 1,
+          "type": "auth.hello",
+          "clientId": "legacy-ios-client-1",
+          "deviceName": "iPhone Legacy",
+          "platform": "ios",
+          "deviceToken": "legacy-test-token-value-0001"
+        }
+        """.utf8)
         if case .authHello(let helloMsg) = try InboundClientMessage.decode(from: authHelloData) {
             XCTAssertEqual(helloMsg.v, 1)
             XCTAssertNil(helloMsg.protocolVersion)
@@ -91,16 +106,28 @@ final class CompatibilityTests: XCTestCase {
             XCTFail("Expected .authHello")
         }
 
-        let legacyAuthOkData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(legacyObj["legacyHostAuthOk"]))
+        let legacyAuthOkData = Data("""
+        {
+          "v": 1,
+          "type": "auth.ok",
+          "hostId": "11111111-1111-4111-8111-111111111111",
+          "hostName": "Studio Mac"
+        }
+        """.utf8)
         let legacyAuthOk = try decoder.decode(AuthOkMessage.self, from: legacyAuthOkData)
         XCTAssertNil(legacyAuthOk.protocolVersion)
         XCTAssertNil(legacyAuthOk.minProtocolVersion)
         XCTAssertNil(legacyAuthOk.capabilities)
 
-        // 3. negotiated-handshake.json (including unknownTopLevelMessage with v: 2)
-        let negData = try Data(contentsOf: dir.appendingPathComponent("negotiated-handshake.json"))
-        let negObj = try XCTUnwrap(try JSONSerialization.jsonObject(with: negData) as? [String: Any])
-        let unknownMsgData = try JSONSerialization.data(withJSONObject: try XCTUnwrap(negObj["unknownTopLevelMessage"]))
+        // 3. Unknown future top-level message (v: 2)
+        let unknownMsgData = Data("""
+        {
+          "v": 2,
+          "type": "future.telemetry_batch",
+          "samples": [{"cpu": 0.42, "mem": 0.65}],
+          "extraNested": {"enabled": true}
+        }
+        """.utf8)
         let decodedUnknown = try InboundClientMessage.decode(from: unknownMsgData)
         XCTAssertEqual(decodedUnknown, .unknown(type: "future.telemetry_batch"))
     }

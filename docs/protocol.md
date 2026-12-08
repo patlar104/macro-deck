@@ -136,4 +136,4 @@ macrodeck://pair?id=<hostId>&bonjour=<urlEncodedServiceName>&hint=<ip>:<port>&fp
 - Profile schema (strict canonical v1): [`protocol/schema/v1/profile.schema.json`](../protocol/schema/v1/profile.schema.json)
 - Wire message schema: [`protocol/schema/v1/messages.schema.json`](../protocol/schema/v1/messages.schema.json)
 - Canonical v1 test fixtures: [`protocol/fixtures/*.json`](../protocol/fixtures/)
-- Compatibility fixtures (legacy v1 handshake, multi-version/capability negotiation & mismatch, future unknown-widget profile): [`protocol/fixtures/compat/*.json`](../protocol/fixtures/compat/)
+- Forward-compatibility fixture (future unknown-widget v2 profile): [`protocol/fixtures/compat/future-unknown-widget-profile.json`](../protocol/fixtures/compat/future-unknown-widget-profile.json)

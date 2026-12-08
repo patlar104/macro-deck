@@ -11,7 +11,7 @@ regexes = [
 ]
 
 [[allowlists]]
-description = "Synthetic placeholder tokens in protocol compatibility test fixtures"
+description = "Historical git commits: synthetic placeholder tokens in removed handshake compat fixtures"
 paths = [
   '''^protocol/fixtures/compat/(legacy-v1-handshake|negotiated-handshake)\.json$''',
 ]
