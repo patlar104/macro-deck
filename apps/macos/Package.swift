@@ -13,7 +13,9 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/apple/swift-certificates.git", from: "1.21.0"),
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.2.0"),
-        .package(url: "https://github.com/apple/swift-asn1.git", from: "1.1.0")
+        .package(url: "https://github.com/apple/swift-asn1.git", from: "1.1.0"),
+        .package(url: "https://github.com/pointfreeco/swift-issue-reporting.git", from: "2.1.2"),
+        .package(url: "https://github.com/Clipy/Sauce.git", from: "2.5.2")
     ],
     targets: [
         .target(
@@ -21,7 +23,9 @@ let package = Package(
             dependencies: [
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "Crypto", package: "swift-crypto"),
-                .product(name: "SwiftASN1", package: "swift-asn1")
+                .product(name: "SwiftASN1", package: "swift-asn1"),
+                .product(name: "IssueReporting", package: "swift-issue-reporting"),
+                .product(name: "Sauce", package: "Sauce")
             ],
             path: "Sources/MacroDeckCore",
             linkerSettings: [
@@ -30,7 +34,10 @@ let package = Package(
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("AudioToolbox"),
                 .linkedFramework("AppKit"),
-                .linkedFramework("ApplicationServices")
+                .linkedFramework("ApplicationServices"),
+                .linkedFramework("Carbon"),
+                .linkedFramework("Vision"),
+                .linkedFramework("ScreenCaptureKit")
             ]
         ),
         .executableTarget(
@@ -47,9 +54,13 @@ let package = Package(
                 "MacroDeckCore",
                 .product(name: "X509", package: "swift-certificates"),
                 .product(name: "Crypto", package: "swift-crypto"),
-                .product(name: "SwiftASN1", package: "swift-asn1")
+                .product(name: "SwiftASN1", package: "swift-asn1"),
+                .product(name: "IssueReportingTestSupport", package: "swift-issue-reporting")
             ],
-            path: "Tests/MacroDeckCoreTests"
+            path: "Tests/MacroDeckCoreTests",
+            linkerSettings: [
+                .linkedFramework("WebKit")
+            ]
         )
     ]
 )

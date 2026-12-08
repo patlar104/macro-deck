@@ -55,7 +55,7 @@ struct MacroDeckApp: App {
         self.listenPort = port
 
         do {
-            let coord = try MacroDeckCoordinator(environment: env)
+            let coord = try MacroDeckCoordinator(environment: env, startBackgroundWatchers: true)
             _coordinator = State(initialValue: coord)
             appDelegate.coordinator = coord
             appDelegate.listenPort = port
@@ -67,11 +67,15 @@ struct MacroDeckApp: App {
     var body: some Scene {
         MenuBarExtra(environment.displayName, systemImage: environment.menuBarSymbolName) {
             if let coordinator {
-                MenuBarPopoverView(
-                    coordinator: coordinator,
-                    launchAtLogin: launchAtLogin,
-                    listenPort: listenPort
-                )
+                ScrollView {
+                    MenuBarPopoverView(
+                        coordinator: coordinator,
+                        launchAtLogin: launchAtLogin,
+                        listenPort: listenPort
+                    )
+                }
+                .frame(width: 360)
+                .frame(maxHeight: 640)
                 .task {
                     launchAtLogin.refresh()
                 }
@@ -178,6 +182,39 @@ struct MenuBarPopoverView: View {
                 .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
 
+            // Recent action warning/error banner (host-only diagnostics)
+            if let diagnostic = coordinator.lastActionDiagnostic {
+                let tint: Color = diagnostic.severity == .error ? .red : .orange
+                let iconName = diagnostic.severity == .error ? "exclamationmark.triangle.fill" : "info.circle.fill"
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Label(
+                            diagnostic.severity == .error ? "Action Error" : "Action Warning",
+                            systemImage: iconName
+                        )
+                        .font(.caption.bold())
+                        .foregroundStyle(tint)
+                        Spacer()
+                        if coordinator.recentActionDiagnostics.count > 1 {
+                            Text("\(coordinator.recentActionDiagnostics.count) recent")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Button("Dismiss") {
+                            coordinator.dismissActionDiagnostics()
+                        }
+                        .buttonStyle(.link)
+                        .font(.caption2)
+                    }
+                    Text(diagnostic.message)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            }
+
             Divider()
 
             // Active Context & Profile Switcher
@@ -243,6 +280,10 @@ struct MenuBarPopoverView: View {
                     }
                 }
             }
+
+            Divider()
+
+            WatcherStatusPanelView(coordinator: coordinator)
 
             // Connected clients
             if !coordinator.connectedClients.isEmpty {
@@ -354,6 +395,6 @@ struct MenuBarPopoverView: View {
             }
         }
         .padding(14)
-        .frame(width: 330)
+        .frame(width: 350)
     }
 }

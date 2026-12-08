@@ -1,4 +1,5 @@
 import Foundation
+import IssueReporting
 import Observation
 
 /// Central coordinator binding TLS WebSocketServer, ProfileStore, AppContextWatcher,
@@ -11,7 +12,10 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
     public let tlsIdentity: TLSIdentityManager
     public let pairingManager: PairingManager
     public let profileStore: ProfileStore
+    public let hostSettingsStore: HostSettingsStore
+    public let keyCodeResolver: SauceKeyCodeResolver
     public let audioExecutor: CoreAudioExecutor
+    public let watcherCoordinator: WatcherStateCoordinator
     public let actionRouter: ActionRouter
     public let server: WebSocketServer
 
@@ -25,12 +29,28 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
     public private(set) var activeApp: ActiveAppInfo?
     public private(set) var pinnedProfileId: String?
     public private(set) var isAccessibilityTrusted: Bool = false
+    public private(set) var watcherStatus: WatcherStatusSnapshot
+    public private(set) var watcherConfig: WatcherConfiguration
+    public private(set) var watcherPermissions: WatcherPermissionHealth
+    public private(set) var recentActionDiagnostics: [ActionDiagnostic] = []
 
-    public var allowShellCommands: Bool {
-        get { actionRouter.allowShellCommands }
-        set { actionRouter.allowShellCommands = newValue }
+    public var lastActionDiagnostic: ActionDiagnostic? {
+        recentActionDiagnostics.last
     }
 
+    public var allowShellCommands: Bool {
+        didSet {
+            actionRouter.allowShellCommands = allowShellCommands
+            guard oldValue != allowShellCommands else { return }
+            do {
+                try hostSettingsStore.save(HostSettings(allowShellCommands: allowShellCommands))
+            } catch {
+                ActionLog.actions.error("Failed to persist host-settings.json: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    private let startBackgroundWatchers: Bool
     private var contextWatcher: AppContextWatcher?
     private var editorPushTask: Task<Void, Never>?
     private var isStartingServer: Bool = false
@@ -39,7 +59,9 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
         environment: MacroDeckEnvironment = .production,
         storageDirectory: URL? = nil,
         fixturesDirectory: URL? = nil,
-        hostName: String? = nil
+        hostName: String? = nil,
+        watcherCoordinator: WatcherStateCoordinator? = nil,
+        startBackgroundWatchers: Bool = false
     ) throws {
         let resolvedStorage = storageDirectory ?? environment.storageDirectory()
         let resolvedFixtures = fixturesDirectory ?? MacroDeckCoordinator.locateWorkspaceFixtures()
@@ -47,6 +69,7 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
 
         self.environment = environment
         self.storageDirectory = resolvedStorage
+        self.startBackgroundWatchers = startBackgroundWatchers
         try FileManager.default.createDirectory(at: resolvedStorage, withIntermediateDirectories: true)
 
         self.tlsIdentity = try TLSIdentityManager.loadOrCreate(in: resolvedStorage)
@@ -55,8 +78,36 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
             profilesDirectory: resolvedStorage.appendingPathComponent("profiles", isDirectory: true),
             seedFixturesDirectory: resolvedFixtures
         )
-        self.audioExecutor = CoreAudioExecutor()
-        self.actionRouter = ActionRouter(audioController: audioExecutor)
+        let hostSettingsStore = HostSettingsStore(storageDirectory: resolvedStorage)
+        self.hostSettingsStore = hostSettingsStore
+        let loadedHostSettings = hostSettingsStore.load()
+
+        let keyCodeResolver = SauceKeyCodeResolver()
+        keyCodeResolver.refreshFromActiveLayout()
+        self.keyCodeResolver = keyCodeResolver
+
+        let hotkeyExecutor = HotkeyExecutor(keyCodeResolver: keyCodeResolver)
+        let audioExecutor = CoreAudioExecutor()
+        self.audioExecutor = audioExecutor
+
+        let resolvedWatcher = watcherCoordinator ?? WatcherStateCoordinator(
+            configStore: WatcherConfigStore(storageDirectory: resolvedStorage),
+            hotkeyExecutor: hotkeyExecutor,
+            audioController: audioExecutor
+        )
+        self.watcherCoordinator = resolvedWatcher
+        self.watcherStatus = resolvedWatcher.currentSnapshot()
+        self.watcherConfig = resolvedWatcher.currentConfiguration()
+        self.watcherPermissions = resolvedWatcher.permissionHealth()
+
+        self.actionRouter = ActionRouter(
+            hotkeyExecutor: hotkeyExecutor,
+            audioController: audioExecutor,
+            allowShellCommands: loadedHostSettings.allowShellCommands,
+            watcherHandler: resolvedWatcher,
+            watcherStateProvider: resolvedWatcher
+        )
+        self.allowShellCommands = loadedHostSettings.allowShellCommands
         self.server = WebSocketServer(
             hostName: resolvedHostName,
             tlsIdentity: tlsIdentity,
@@ -76,6 +127,23 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
         self.audioExecutor.onAudioStateChanged = { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 self?.broadcastCurrentAudioState()
+            }
+        }
+
+        let forwardDiagnostic: @Sendable (ActionDiagnostic) -> Void = { [weak self] diagnostic in
+            Task { @MainActor [weak self] in
+                self?.recordActionDiagnostic(diagnostic)
+            }
+        }
+        self.actionRouter.onDiagnostic = forwardDiagnostic
+        self.audioExecutor.onDiagnostic = forwardDiagnostic
+
+        resolvedWatcher.onStatusChanged = { [weak self] newSnapshot in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.watcherStatus = newSnapshot
+                self.watcherPermissions = self.watcherCoordinator.permissionHealth()
+                self.broadcastWatcherState()
             }
         }
 
@@ -107,8 +175,12 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
         }
 
         profileStore.startWatching()
+        keyCodeResolver.startObserving()
         audioExecutor.startObserving()
         contextWatcher?.start()
+        if startBackgroundWatchers {
+            watcherCoordinator.start()
+        }
         pairedDevices = await pairingManager.listDevices()
         refreshAccessibilityStatus()
     }
@@ -116,7 +188,9 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
     public func stop() async {
         editorPushTask?.cancel()
         contextWatcher?.stop()
+        watcherCoordinator.stop()
         audioExecutor.stopObserving()
+        keyCodeResolver.stopObserving()
         profileStore.stopWatching()
         actionRouter.hotkeyExecutor.releaseAllHeldKeys()
         await server.stop()
@@ -130,6 +204,26 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
         if isAccessibilityTrusted {
             contextWatcher?.refreshCurrentApplication()
         }
+        refreshWatcherPermissions()
+    }
+
+    public func dispatchWatcherCommand(_ command: WatcherCommand, playbackRate: Double? = nil) {
+        watcherCoordinator.dispatchWatcherCommand(command, playbackRate: playbackRate)
+        watcherStatus = watcherCoordinator.currentSnapshot()
+        watcherPermissions = watcherCoordinator.permissionHealth()
+        broadcastWatcherState()
+    }
+
+    public func updateWatcherConfiguration(_ config: WatcherConfiguration) throws {
+        try watcherCoordinator.updateConfiguration(config)
+        watcherConfig = watcherCoordinator.currentConfiguration()
+        watcherStatus = watcherCoordinator.currentSnapshot()
+        watcherPermissions = watcherCoordinator.permissionHealth()
+        broadcastWatcherState()
+    }
+
+    public func refreshWatcherPermissions() {
+        watcherPermissions = watcherCoordinator.permissionHealth()
     }
 
     public func generatePairingPayload() async -> (uri: String, code: ActivePairingCode) {
@@ -266,9 +360,18 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
                     }
                 }
             }
-            if let nextProfileId = result.switchToProfileId,
-               let target = self.profiles.first(where: { $0.id == nextProfileId }) {
-                self.activateProfile(target, reason: .manualSelect)
+            if let nextProfileId = result.switchToProfileId {
+                if let target = self.profiles.first(where: { $0.id == nextProfileId }) {
+                    self.activateProfile(target, reason: .manualSelect)
+                } else {
+                    ActionLog.actions.warning("Profile switch target '\(nextProfileId, privacy: .public)' not found for widgetId='\(event.widgetId, privacy: .public)'")
+                    self.recordActionDiagnostic(ActionDiagnostic(
+                        severity: .warning,
+                        code: .profileNotFound,
+                        message: "Profile '\(nextProfileId)' could not be found.",
+                        widgetId: event.widgetId
+                    ))
+                }
             }
         }
     }
@@ -325,9 +428,37 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
         }
     }
 
+    public func dismissActionDiagnostics() {
+        recentActionDiagnostics.removeAll()
+    }
+
+    private func recordActionDiagnostic(_ diagnostic: ActionDiagnostic) {
+        if diagnostic.code == .accessibilityNotTrusted {
+            refreshAccessibilityStatus(prompt: false)
+        }
+        recentActionDiagnostics.append(diagnostic)
+        if recentActionDiagnostics.count > 20 {
+            recentActionDiagnostics.removeFirst(recentActionDiagnostics.count - 20)
+        }
+    }
+
     private func broadcastCurrentAudioState() {
         guard let profile = activeProfile else { return }
-        let updates = actionRouter.currentInitialState(for: profile)
+        let updates = actionRouter.audioWidgetStates(for: profile)
+        guard !updates.isEmpty else { return }
+        Task {
+            await server.broadcast { client in
+                guard client.negotiatedCapabilities.contains("live_feedback") else {
+                    return nil as StatePatchMessage?
+                }
+                return StatePatchMessage(v: client.negotiatedProtocolVersion, updates: updates)
+            }
+        }
+    }
+
+    private func broadcastWatcherState() {
+        guard let profile = activeProfile else { return }
+        let updates = watcherCoordinator.watcherWidgetStates(for: profile)
         guard !updates.isEmpty else { return }
         Task {
             await server.broadcast { client in
@@ -352,6 +483,10 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
         let supportsTolerantGrid = client.negotiatedCapabilities.contains("tolerant_grid")
 
         var profileForClient = sanitizedProfile
+        if profileForClient.widgets.contains(where: { $0.bindings != nil }) {
+            reportIssue("SECURITY INVARIANT VIOLATION: unsanitized widget bindings reached profile.activate broadcast.")
+            profileForClient = profileForClient.clientSanitized()
+        }
         var stateForClient = initialState
         if !supportsTolerantGrid {
             let filteredWidgets = sanitizedProfile.widgets.filter { $0.type != .unknown }

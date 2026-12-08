@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Macro Deck Mock Media Player</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 16px;
+      background: #111;
+      color: #eee;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .html5-video-player {
+      position: relative;
+      width: 640px;
+      height: 360px;
+      background: #000;
+    }
+    video {
+      width: 640px;
+      height: 360px;
+      display: block;
+    }
+    .ytp-ad-skip-button,
+    #next-ep-btn,
+    #skip-intro-btn {
+      position: absolute;
+      right: 16px;
+      bottom: 24px;
+      padding: 8px 14px;
+      background: rgba(0, 0, 0, 0.85);
+      color: #fff;
+      border: 1px solid #fff;
+      cursor: pointer;
+    }
+    #modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+  </style>
+</head>
+<body>
+  <div id="player-dialog-wrapper" role="dialog" aria-label="Player Container">
+    <div id="player-container" class="html5-video-player" data-player-container="true">
+      <video id="main-video" width="640" height="360"></video>
+      <div id="dynamic-slot"></div>
+    </div>
+  </div>
+  <div id="overlay-slot"></div>
+
+  <script>
+    (() => {
+      const video = document.getElementById('main-video');
+      const playerContainer = document.getElementById('player-container');
+      const dynamicSlot = document.getElementById('dynamic-slot');
+      const overlaySlot = document.getElementById('overlay-slot');
+
+      const backing = {
+        duration: 600,
+        currentTime: 10,
+        playbackRate: 1.0,
+        maxPlaybackRate: null
+      };
+
+      window.mockPlayerState = {
+        skipAdClicks: 0,
+        skipIntroClicks: 0,
+        nextEpisodeClicks: 0,
+        fullscreenToggleCalls: 0
+      };
+
+      Object.defineProperty(video, 'duration', {
+        configurable: true,
+        get() { return backing.duration; }
+      });
+
+      Object.defineProperty(video, 'currentTime', {
+        configurable: true,
+        get() { return backing.currentTime; },
+        set(value) {
+          const num = Number(value);
+          if (!Number.isFinite(num)) return;
+          backing.currentTime = Math.max(0, Math.min(num, backing.duration));
+        }
+      });
+
+      Object.defineProperty(video, 'seekable', {
+        configurable: true,
+        get() {
+          return {
+            length: 1,
+            start: () => 0,
+            end: () => backing.duration
+          };
+        }
+      });
+
+      Object.defineProperty(video, 'playbackRate', {
+        configurable: true,
+        get() { return backing.playbackRate; },
+        set(value) {
+          const num = Number(value);
+          if (!Number.isFinite(num) || num <= 0) return;
+          if (backing.maxPlaybackRate !== null) {
+            backing.playbackRate = Math.min(num, backing.maxPlaybackRate);
+          } else {
+            backing.playbackRate = num;
+          }
+        }
+      });
+
+      playerContainer.requestFullscreen = function () {
+        window.mockPlayerState.fullscreenToggleCalls += 1;
+        return Promise.resolve();
+      };
+
+      window.mockPlayer = {
+        reset() {
+          backing.duration = 600;
+          backing.currentTime = 10;
+          backing.playbackRate = 1.0;
+          backing.maxPlaybackRate = null;
+          video.muted = false;
+          playerContainer.classList.remove('ad-showing', 'ad-interrupting');
+          playerContainer.removeAttribute('data-ad-playing');
+          dynamicSlot.innerHTML = '';
+          overlaySlot.innerHTML = '';
+          document.documentElement.style.overflow = '';
+          document.body.style.overflow = '';
+          window.mockPlayerState = {
+            skipAdClicks: 0,
+            skipIntroClicks: 0,
+            nextEpisodeClicks: 0,
+            fullscreenToggleCalls: 0
+          };
+        },
+
+        setNormalContent(opts = {}) {
+          backing.duration = typeof opts.duration === 'number' ? opts.duration : 600;
+          backing.currentTime = typeof opts.currentTime === 'number' ? opts.currentTime : 10;
+          backing.playbackRate = typeof opts.playbackRate === 'number' ? opts.playbackRate : 1.0;
+          backing.maxPlaybackRate = null;
+          if (typeof opts.muted === 'boolean') {
+            video.muted = opts.muted;
+          }
+        },
+
+        insertAd(opts = {}) {
+          backing.duration = typeof opts.duration === 'number' ? opts.duration : 120;
+          backing.currentTime = typeof opts.currentTime === 'number' ? opts.currentTime : 0;
+          backing.maxPlaybackRate = typeof opts.maxPlaybackRate === 'number' ? opts.maxPlaybackRate : null;
+
+          playerContainer.classList.add('ad-showing');
+          playerContainer.setAttribute('data-ad-playing', 'true');
+
+          const adBanner = document.createElement('div');
+          adBanner.id = 'ad-banner';
+          adBanner.setAttribute('data-mock-ad', 'true');
+          adBanner.textContent = 'Sponsored Ad';
+          dynamicSlot.appendChild(adBanner);
+
+          if (opts.withSkipButton !== false) {
+            const btn = document.createElement('button');
+            btn.id = 'skip-ad-btn';
+            btn.className = 'ytp-ad-skip-button';
+            btn.textContent = opts.skipLabel || 'Skip Ad';
+            btn.addEventListener('click', () => {
+              window.mockPlayerState.skipAdClicks += 1;
+            });
+            dynamicSlot.appendChild(btn);
+          }
+        },
+
+        endAd() {
+          playerContainer.classList.remove('ad-showing', 'ad-interrupting');
+          playerContainer.removeAttribute('data-ad-playing');
+          backing.maxPlaybackRate = null;
+          backing.duration = 600;
+          dynamicSlot.innerHTML = '';
+        },
+
+        showModalOverlayWithScrollLock() {
+          document.documentElement.style.overflow = 'hidden';
+          document.body.style.overflow = 'hidden';
+          const modal = document.createElement('div');
+          modal.id = 'modal-overlay';
+          modal.setAttribute('data-macrodeck-overlay', 'true');
+          modal.setAttribute('role', 'dialog');
+          modal.textContent = 'Sign in to continue';
+          overlaySlot.appendChild(modal);
+        },
+
+        showNextEpisodeButton() {
+          const btn = document.createElement('button');
+          btn.id = 'next-ep-btn';
+          btn.setAttribute('data-testid', 'next-episode-button');
+          btn.textContent = 'Next Episode';
+          btn.addEventListener('click', () => {
+            window.mockPlayerState.nextEpisodeClicks += 1;
+          });
+          dynamicSlot.appendChild(btn);
+        },
+
+        showSkipIntroButton() {
+          const btn = document.createElement('button');
+          btn.id = 'skip-intro-btn';
+          btn.setAttribute('data-skip-intro', 'true');
+          btn.textContent = 'Skip Intro';
+          btn.addEventListener('click', () => {
+            window.mockPlayerState.skipIntroClicks += 1;
+          });
+          dynamicSlot.appendChild(btn);
+        }
+      };
+    })();
+  </script>
+</body>
+</html>

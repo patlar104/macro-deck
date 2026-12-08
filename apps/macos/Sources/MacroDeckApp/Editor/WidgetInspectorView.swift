@@ -223,6 +223,27 @@ struct WidgetInspectorView: View {
                 }
             }
 
+            if widget.type == .button || widget.type == .toggle {
+                Section("Live Feedback") {
+                    Picker("Live State Source", selection: Binding(
+                        get: { widget.config?.stateSource ?? "" },
+                        set: {
+                            var cfg = widget.config ?? WidgetConfig()
+                            cfg.stateSource = $0.isEmpty ? nil : $0
+                            widget.config = cfg
+                        }
+                    )) {
+                        Text("None").tag("")
+                        Text("System Mute").tag("system.mute")
+                        Text("Watcher Status").tag("watcher.status")
+                        Text("Watcher Kill Switch").tag("watcher.emergencyStop")
+                        Text("Watcher Last Action").tag("watcher.lastAction")
+                        Text("Watcher Speed").tag("watcher.speed")
+                        Text("Watcher Mute").tag("watcher.mute")
+                    }
+                }
+            }
+
             Section("Server-Side Action Bindings") {
                 ForEach(bindingKeys(for: widget.type), id: \.self) { eventKey in
                     ActionBindingEditor(
@@ -278,7 +299,11 @@ private struct ActionBindingEditor: View {
                         if raw == "none" {
                             action = nil
                         } else if let t = ActionType(rawValue: raw), t != .unknown {
-                            action = DeckAction(type: t)
+                            if t == .watcherControl {
+                                action = DeckAction(type: .watcherControl, watcherCommand: .togglePause)
+                            } else {
+                                action = DeckAction(type: t)
+                            }
                         }
                     }
                 )) {
@@ -379,6 +404,37 @@ private struct ActionBindingEditor: View {
                         set: { action?.command = $0 }
                     ))
                     .font(.caption.monospaced())
+
+                case .watcherControl:
+                    Picker("Command", selection: Binding(
+                        get: { action?.watcherCommand ?? .togglePause },
+                        set: { cmd in
+                            action?.watcherCommand = cmd
+                            if cmd == .speedSet, action?.playbackRate == nil {
+                                action?.playbackRate = 2.0
+                            } else if cmd != .speedSet {
+                                action?.playbackRate = nil
+                            }
+                        }
+                    )) {
+                        ForEach(WatcherCommand.allCases, id: \.self) { cmd in
+                            Text(cmd.rawValue).tag(cmd)
+                        }
+                    }
+                    .controlSize(.small)
+
+                    if (action?.watcherCommand ?? .togglePause) == .speedSet {
+                        Stepper(
+                            "Playback Rate: \(String(format: "%.2gx", action?.playbackRate ?? 2.0))",
+                            value: Binding(
+                                get: { action?.playbackRate ?? 2.0 },
+                                set: { action?.playbackRate = min(max($0, 0.25), 16.0) }
+                            ),
+                            in: 0.25...16.0,
+                            step: 0.25
+                        )
+                        .controlSize(.small)
+                    }
 
                 case .unknown:
                     Text("Unsupported action type (\(current.rawType ?? "unknown"))")

@@ -108,8 +108,14 @@ macrodeck://pair?id=<hostId>&bonjour=<urlEncodedServiceName>&hint=<ip>:<port>&fp
   - Client triggers local native haptics immediately (<5ms) before sending.
   - `event`: `press` | `release` | `long_press` | `dial_step` | `center_press` | `center_release` | `slider_change`.
   - For `dial_step`, positive `delta` maps to `turnCW` and negative `delta` maps to `turnCCW`, with host repeat count capped at `min(abs(delta), 12)` (`0` is ignored).
-- **`state.patch`** (`Host → Client`): `{ v, type, updates }` where `updates` maps `widgetId` → `WidgetState` (`active?`, `value?`, `muted?`, `label?`, `sublabel?`). Broadcast on action state changes (e.g., `modifierHold`, `systemVolume`) and external CoreAudio volume/mute updates to sessions with `"live_feedback"` negotiated; clients merge non-null fields into existing widget state.
+- **`state.patch`** (`Host → Client`): `{ v, type, updates }` where `updates` maps `widgetId` → `WidgetState` (`active?`, `value?`, `muted?`, `label?`, `sublabel?`). Broadcast on action state changes (e.g., `modifierHold`, `systemVolume`, `watcherControl`), external CoreAudio volume/mute updates, and watcher status changes to sessions with `"live_feedback"` negotiated; clients merge non-null fields into existing widget state.
+  - Known `widget.config.stateSource` tokens: `system.volume`, `system.mute`, `watcher.status`, `watcher.emergencyStop`, `watcher.lastAction`, `watcher.speed`, `watcher.mute`.
 - **`haptic.preview`** (`Host → Client`): `{ v, type, profile, intensity? }` (`intensity` `0.0..1.0`, default `0.9`). Broadcast by the macOS Deck Editor to preview `mechanical_click | soft_tap | heavy_detent | fine_detent | rubber_fader` on sessions with `"haptic_preview"` negotiated.
+
+### Host-Only Watcher Actions (`profile.schema.json`)
+
+- `action.type = "watcherControl"` dispatches server-side browser/screen watcher and playback commands (`watcherCommand`: `togglePause | emergencyStop | resume | skipIntro | nextEpisode | speedStep | speedSet | speedReset | toggleMute | toggleFullscreen`, with optional `playbackRate` `0.25..16.0` for `speedSet`).
+- Like all other `bindings`, `watcherControl` actions are stripped by `DeckProfile.clientSanitized()` prior to `profile.activate`; mobile clients only send `control.event` (`widgetId`, `event`) and receive live feedback via `profile.activate.initialState` and `state.patch`.
 
 ## Tolerant Decoding & Unknown Widget Rendering
 

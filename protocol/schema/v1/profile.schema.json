@@ -156,7 +156,8 @@
             "systemVolume",
             "launchApp",
             "switchProfile",
-            "shellCommand"
+            "shellCommand",
+            "watcherControl"
           ]
         },
         "key": { "type": "string" },
@@ -178,7 +179,27 @@
         "volumeStep": { "type": "number" },
         "bundleId": { "type": "string" },
         "profileId": { "type": "string" },
-        "command": { "type": "string" }
+        "command": { "type": "string" },
+        "watcherCommand": {
+          "type": "string",
+          "enum": [
+            "togglePause",
+            "emergencyStop",
+            "resume",
+            "skipIntro",
+            "nextEpisode",
+            "speedStep",
+            "speedSet",
+            "speedReset",
+            "toggleMute",
+            "toggleFullscreen"
+          ]
+        },
+        "playbackRate": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 16.0
+        }
       }
     }
   }

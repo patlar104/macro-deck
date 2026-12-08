@@ -19,7 +19,7 @@ final class MacroDeckCoreTests: XCTestCase {
             .deletingLastPathComponent() // macro-deck
             .appendingPathComponent("protocol/fixtures", isDirectory: true)
 
-        let expectedFiles = ["default-desktop.json", "media-control.json", "xcode-dev.json"]
+        let expectedFiles = ["default-desktop.json", "media-control.json", "media-watcher.json", "xcode-dev.json"]
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
 
@@ -519,6 +519,102 @@ final class MacroDeckCoreTests: XCTestCase {
         XCTAssertEqual(coordinator.listeningPort, 0)
         XCTAssertTrue(coordinator.connectedClients.isEmpty)
     }
+
+    // MARK: - 9. Media Watcher Fixture, Sanitization, & ActionRouter Wiring
+
+    func testMediaWatcherFixtureDecodingAndClientSanitization() throws {
+        let fixturesDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // MacroDeckCoreTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // macos
+            .deletingLastPathComponent() // apps
+            .deletingLastPathComponent() // macro-deck
+            .appendingPathComponent("protocol/fixtures", isDirectory: true)
+
+        let data = try Data(contentsOf: fixturesDir.appendingPathComponent("media-watcher.json"))
+        let profile = try JSONDecoder().decode(DeckProfile.self, from: data)
+
+        XCTAssertEqual(profile.id, "media-watcher")
+        XCTAssertEqual(profile.matchRules?.priority, 12)
+        XCTAssertTrue(profile.matchRules?.bundleIds.contains("com.google.Chrome") == true)
+        XCTAssertTrue(profile.matchRules?.bundleIds.contains("company.thebrowser.Browser") == true)
+        XCTAssertEqual(profile.widgets.count, 12)
+
+        let speed4x = try XCTUnwrap(profile.widgets.first { $0.id == "btn-speed-4x" })
+        XCTAssertEqual(speed4x.bindings?["press"]?.type, .watcherControl)
+        XCTAssertEqual(speed4x.bindings?["press"]?.watcherCommand, .speedSet)
+        XCTAssertEqual(speed4x.bindings?["press"]?.playbackRate, 4.0)
+
+        let sanitized = profile.clientSanitized()
+        XCTAssertTrue(sanitized.widgets.allSatisfy { $0.bindings == nil })
+        let sanitizedJSON = String(decoding: try JSONEncoder().encode(sanitized), as: UTF8.self)
+        XCTAssertFalse(sanitizedJSON.contains("watcherControl"))
+        XCTAssertFalse(sanitizedJSON.contains("watcherCommand"))
+    }
+
+    func testActionRouterDispatchesWatcherControlAndReadsWatcherStates() throws {
+        let fixturesDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("protocol/fixtures", isDirectory: true)
+
+        let data = try Data(contentsOf: fixturesDir.appendingPathComponent("media-watcher.json"))
+        let profile = try JSONDecoder().decode(DeckProfile.self, from: data)
+
+        let mockWatcher = MockWatcherHandlerAndProvider()
+        let router = ActionRouter(
+            hotkeyExecutor: HotkeyExecutor(sink: MockKeyEventSink()),
+            audioController: MockAudioController(volume: 0.5, muted: false),
+            keySink: MockKeyEventSink(),
+            watcherHandler: mockWatcher,
+            watcherStateProvider: mockWatcher
+        )
+
+        // Initial states reflect paused snapshot with no target
+        let initial = router.currentInitialState(for: profile)
+        XCTAssertEqual(initial["btn-watcher-status"]?.active, false)
+        XCTAssertEqual(initial["btn-watcher-status"]?.label, "PAUSED")
+        XCTAssertEqual(initial["btn-watcher-status"]?.sublabel, "NO TARGET")
+        XCTAssertEqual(initial["btn-watcher-kill"]?.active, false)
+        XCTAssertEqual(initial["btn-speed-step"]?.label, "1X")
+        XCTAssertEqual(initial["btn-watcher-mute"]?.muted, false)
+
+        // Dispatch togglePause -> active
+        let resumeResult = router.handle(
+            event: ControlEventMessage(widgetId: "btn-watcher-status", event: .press),
+            in: profile,
+            clientId: "test-client"
+        )
+        XCTAssertEqual(mockWatcher.commands.last?.0, .togglePause)
+        XCTAssertEqual(resumeResult.stateUpdates["btn-watcher-status"]?.active, true)
+        XCTAssertEqual(resumeResult.stateUpdates["btn-watcher-status"]?.label, "ACTIVE")
+
+        // Dispatch speedSet 8x
+        let speedResult = router.handle(
+            event: ControlEventMessage(widgetId: "btn-speed-8x", event: .press),
+            in: profile,
+            clientId: "test-client"
+        )
+        XCTAssertEqual(mockWatcher.commands.last?.0, .speedSet)
+        XCTAssertEqual(mockWatcher.commands.last?.1, 8.0)
+        XCTAssertEqual(speedResult.stateUpdates["btn-speed-step"]?.value, 8.0)
+        XCTAssertEqual(speedResult.stateUpdates["btn-speed-step"]?.label, "8X")
+        XCTAssertEqual(speedResult.stateUpdates["btn-speed-step"]?.active, true)
+
+        // Dispatch emergencyStop
+        let killResult = router.handle(
+            event: ControlEventMessage(widgetId: "btn-watcher-kill", event: .press),
+            in: profile,
+            clientId: "test-client"
+        )
+        XCTAssertEqual(mockWatcher.commands.last?.0, .emergencyStop)
+        XCTAssertEqual(killResult.stateUpdates["btn-watcher-kill"]?.active, true)
+        XCTAssertEqual(killResult.stateUpdates["btn-watcher-kill"]?.label, "STOPPED")
+        XCTAssertEqual(killResult.stateUpdates["btn-watcher-status"]?.label, "STOPPED")
+    }
 }
 
 // MARK: - Test Doubles
@@ -579,6 +675,42 @@ private final class MockAudioController: SystemAudioControlling, @unchecked Send
             _muted.toggle()
             return _muted
         }
+    }
+}
+
+private final class MockWatcherHandlerAndProvider: WatcherActionHandling, WatcherStateProviding, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _commands: [(WatcherCommand, Double?)] = []
+    private var _snapshot = WatcherStatusSnapshot(mode: .paused, playbackSpeed: 1.0, isMuted: false)
+
+    var commands: [(WatcherCommand, Double?)] { lock.withLock { _commands } }
+
+    func dispatchWatcherCommand(_ command: WatcherCommand, playbackRate: Double?) {
+        lock.withLock {
+            _commands.append((command, playbackRate))
+            switch command {
+            case .togglePause:
+                _snapshot.mode = (_snapshot.mode == .active) ? .paused : .active
+            case .emergencyStop:
+                _snapshot.mode = .emergencyStopped
+            case .resume:
+                _snapshot.mode = .active
+            case .speedSet:
+                if let rate = playbackRate {
+                    _snapshot.playbackSpeed = rate
+                }
+            case .speedReset:
+                _snapshot.playbackSpeed = 1.0
+            case .toggleMute:
+                _snapshot.isMuted.toggle()
+            case .skipIntro, .nextEpisode, .speedStep, .toggleFullscreen:
+                break
+            }
+        }
+    }
+
+    func watcherWidgetStates(for profile: DeckProfile) -> [String: WidgetState] {
+        lock.withLock { _snapshot.widgetStates(for: profile) }
     }
 }
 

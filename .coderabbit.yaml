@@ -1,0 +1,59 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "en-US"
+early_access: false
+inheritance: false
+
+reviews:
+  profile: "assertive"
+  high_level_summary: true
+  collapse_walkthrough: false
+  review_status: true
+
+  path_filters:
+    - "!**/.build/**"
+    - "!apps/mobile/build/**"
+    - "!apps/mobile/.dart_tool/**"
+    - "!apps/mobile/ios/Pods/**"
+    - "!apps/mobile/android/.gradle/**"
+
+  path_instructions:
+    - path: "apps/macos/Package.{swift,resolved}"
+      instructions: |
+        Audit every SwiftPM dependency change carefully:
+        1. Verify license compatibility (MIT/Apache-2.0/BSD), active maintenance, and Swift 6 strict-concurrency compatibility.
+        2. Ensure `apps/macos/Package.resolved` is updated and pinned in the same PR so offline builds via `scripts/macos-swift.sh` remain deterministic.
+        3. Flag any test-only product (such as `IssueReportingTestSupport`) linked into `MacroDeckCore` or `MacroDeckApp`.
+        4. Note transitive dependency additions and flag unnecessary bloat.
+
+    - path: "apps/macos/Sources/**"
+      instructions: |
+        Enforce Macro Deck's macOS host invariants and Swift 6 best practices:
+        1. Server-side action resolution: verify `DeckProfile.clientSanitized()` strips `bindings` before any `profile.activate` message is sent, and never include host shell commands, `stderr`, file paths, or `ActionDiagnostic` payloads in messages sent to mobile clients.
+        2. Modifier safety: verify client disconnects, heartbeat timeouts, profile switches, emergency stops, and app termination release held modifier keys (`releaseAllHeldKeys`).
+        3. Concurrency & locking: prefer `OSAllocatedUnfairLock` over `NSLock` / `@unchecked Sendable`; flag any lock re-entrancy risk or external I/O, callbacks, `CGEvent.post`, or CoreAudio calls made while holding a lock.
+        4. Carbon / `Sauce` thread safety: Carbon TIS / `Sauce.shared` must only be called on `@MainActor`; off-main callers (such as `WatcherStateCoordinator`) must only read cached snapshots.
+        5. Logging & diagnostics: in `os.Logger`, keep shell commands, `stderr`, secrets, and user paths `.private` (never `.public`). Reserve `IssueReporting.reportIssue` for genuine host/invariant bugs—never trigger it on expected forward-compat `.unknown` protocol inputs.
+        6. Zero Keychain prompts: TLS identities must stay self-signed ECDSA P-256 via `TLSIdentityManager` without Keychain prompts.
+
+    - path: "apps/mobile/lib/**"
+      instructions: |
+        Enforce Macro Deck mobile conventions:
+        1. Import `package:material_ui/material_ui.dart` rather than `package:flutter/material.dart`.
+        2. Trigger local `TactileEngine` haptics immediately (<5ms) before awaiting network I/O.
+        3. Mobile clients must never receive, persist, or transmit host action `bindings`; `control.event` messages carry only widget/event IDs and input telemetry.
+
+    - path: "protocol/**"
+      instructions: |
+        Enforce Macro Deck v1 protocol & JSON Schema hygiene:
+        1. `protocol/fixtures/*.json` must validate directly against `protocol/schema/v1/profile.schema.json` (Draft 2020-12) without an inline `$schema` key (`additionalProperties: false`).
+        2. Intentionally non-v1 forward-compatibility fixtures belong exclusively under `protocol/fixtures/compat/`.
+        3. Verify Swift (`DeckModels.swift`), Dart (`apps/mobile/lib/`), `icon_mapper.dart`, and explicit fixture lists in both `MacroDeckCoreTests.swift` and `widget_test.dart` stay in sync.
+
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    auto_pause_after_reviewed_commits: 5
+    drafts: false
+    ignore_title_keywords:
+      - "WIP"
+      - "DO NOT MERGE"

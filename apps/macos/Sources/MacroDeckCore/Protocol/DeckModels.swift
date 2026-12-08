@@ -581,9 +581,11 @@ public struct DeckAction: Codable, Sendable, Equatable {
     public var bundleId: String?
     public var profileId: String?
     public var command: String?
+    public var watcherCommand: WatcherCommand?
+    public var playbackRate: Double?
 
     private enum CodingKeys: String, CodingKey {
-        case type, key, modifiers, mediaKey, volumeMode, volumeStep, bundleId, profileId, command
+        case type, key, modifiers, mediaKey, volumeMode, volumeStep, bundleId, profileId, command, watcherCommand, playbackRate
     }
 
     public init(
@@ -596,6 +598,8 @@ public struct DeckAction: Codable, Sendable, Equatable {
         bundleId: String? = nil,
         profileId: String? = nil,
         command: String? = nil,
+        watcherCommand: WatcherCommand? = nil,
+        playbackRate: Double? = nil,
         rawType: String? = nil
     ) {
         self.type = type
@@ -608,6 +612,8 @@ public struct DeckAction: Codable, Sendable, Equatable {
         self.bundleId = bundleId
         self.profileId = profileId
         self.command = command
+        self.watcherCommand = watcherCommand
+        self.playbackRate = playbackRate
     }
 
     public init(from decoder: Decoder) throws {
@@ -645,6 +651,18 @@ public struct DeckAction: Codable, Sendable, Equatable {
         self.bundleId = try? container.decodeIfPresent(String.self, forKey: .bundleId)
         self.profileId = try? container.decodeIfPresent(String.self, forKey: .profileId)
         self.command = try? container.decodeIfPresent(String.self, forKey: .command)
+
+        if let rawWatcherCmd = try? container.decodeIfPresent(String.self, forKey: .watcherCommand) {
+            self.watcherCommand = WatcherCommand(rawValue: rawWatcherCmd)
+        } else {
+            self.watcherCommand = nil
+        }
+
+        if let rawRate = try? container.decodeIfPresent(Double.self, forKey: .playbackRate) {
+            self.playbackRate = min(max(rawRate, 0.25), 16.0)
+        } else {
+            self.playbackRate = nil
+        }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -659,6 +677,8 @@ public struct DeckAction: Codable, Sendable, Equatable {
         try container.encodeIfPresent(bundleId, forKey: .bundleId)
         try container.encodeIfPresent(profileId, forKey: .profileId)
         try container.encodeIfPresent(command, forKey: .command)
+        try container.encodeIfPresent(watcherCommand, forKey: .watcherCommand)
+        try container.encodeIfPresent(playbackRate, forKey: .playbackRate)
     }
 }
 
@@ -670,10 +690,11 @@ public enum ActionType: String, Codable, Sendable, Equatable, CaseIterable {
     case launchApp
     case switchProfile
     case shellCommand
+    case watcherControl
     case unknown
 
     public static var editableCases: [ActionType] {
-        [.hotkey, .modifierHold, .mediaKey, .systemVolume, .launchApp, .switchProfile, .shellCommand]
+        [.hotkey, .modifierHold, .mediaKey, .systemVolume, .launchApp, .switchProfile, .shellCommand, .watcherControl]
     }
 
     public init(from decoder: Decoder) throws {
@@ -681,6 +702,19 @@ public enum ActionType: String, Codable, Sendable, Equatable, CaseIterable {
         let raw = (try? container.decode(String.self)) ?? ""
         self = ActionType(rawValue: raw) ?? .unknown
     }
+}
+
+public enum WatcherCommand: String, Codable, Sendable, Equatable, CaseIterable {
+    case togglePause
+    case emergencyStop
+    case resume
+    case skipIntro
+    case nextEpisode
+    case speedStep
+    case speedSet
+    case speedReset
+    case toggleMute
+    case toggleFullscreen
 }
 
 public enum KeyModifier: String, Codable, Sendable, Equatable, CaseIterable {

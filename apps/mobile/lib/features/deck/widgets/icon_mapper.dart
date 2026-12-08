@@ -60,6 +60,20 @@ IconData mapLogicalIcon(String? token) {
       return Icons.power_settings_new_rounded;
     case 'command':
       return Icons.keyboard_command_key_rounded;
+    case 'eye.fill':
+      return Icons.visibility_rounded;
+    case 'exclamationmark.octagon.fill':
+      return Icons.dangerous_rounded;
+    case 'forward.frame.fill':
+      return Icons.fast_forward_rounded;
+    case 'gauge.high':
+      return Icons.speed_rounded;
+    case 'arrow.counterclockwise':
+      return Icons.restart_alt_rounded;
+    case 'bolt.fill':
+      return Icons.bolt_rounded;
+    case 'arrow.up.left.and.arrow.down.right':
+      return Icons.fullscreen_rounded;
     default:
       return Icons.grid_view_rounded;
   }

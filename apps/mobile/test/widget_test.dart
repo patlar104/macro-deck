@@ -62,7 +62,12 @@ void main() {
       final fixturesDir = Directory('../../protocol/fixtures');
       expect(fixturesDir.existsSync(), isTrue, reason: 'Shared protocol/fixtures directory must exist');
 
-      for (final filename in ['default-desktop.json', 'media-control.json', 'xcode-dev.json']) {
+      for (final filename in [
+        'default-desktop.json',
+        'media-control.json',
+        'media-watcher.json',
+        'xcode-dev.json',
+      ]) {
         final file = File('${fixturesDir.path}/$filename');
         final raw = file.readAsStringSync();
         final profile = DeckProfile.fromJson(jsonDecode(raw) as Map<String, dynamic>);
@@ -78,6 +83,13 @@ void main() {
 
     test('maps logical icon tokens including play.rectangle.fill', () {
       expect(mapLogicalIcon('play.rectangle.fill'), Icons.smart_display_rounded);
+      expect(mapLogicalIcon('eye.fill'), Icons.visibility_rounded);
+      expect(mapLogicalIcon('exclamationmark.octagon.fill'), Icons.dangerous_rounded);
+      expect(mapLogicalIcon('forward.frame.fill'), Icons.fast_forward_rounded);
+      expect(mapLogicalIcon('gauge.high'), Icons.speed_rounded);
+      expect(mapLogicalIcon('arrow.counterclockwise'), Icons.restart_alt_rounded);
+      expect(mapLogicalIcon('bolt.fill'), Icons.bolt_rounded);
+      expect(mapLogicalIcon('arrow.up.left.and.arrow.down.right'), Icons.fullscreen_rounded);
       expect(mapLogicalIcon('unknown.icon.token'), Icons.grid_view_rounded);
     });
 
@@ -332,6 +344,14 @@ void main() {
         MacroDeckFlavor.resolve(
           dartDefineFlavor: '',
           nativeFlavor: 'debug',
+          isDebugBuild: false,
+        ),
+        MacroDeckFlavor.debug,
+      );
+      expect(
+        MacroDeckFlavor.resolve(
+          dartDefineFlavor: '',
+          nativeFlavor: 'dev',
           isDebugBuild: false,
         ),
         MacroDeckFlavor.debug,

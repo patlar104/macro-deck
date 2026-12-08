@@ -1,0 +1,253 @@
+{
+  "schemaVersion": "1.0",
+  "id": "media-watcher",
+  "name": "Media Watcher",
+  "icon": "play.rectangle.fill",
+  "isDefault": false,
+  "matchRules": {
+    "bundleIds": [
+      "com.google.Chrome",
+      "company.thebrowser.Browser",
+      "com.brave.Browser",
+      "com.microsoft.edgemac",
+      "com.colliderli.iina"
+    ],
+    "priority": 12
+  },
+  "grid": {
+    "columns": 4,
+    "rows": 6,
+    "orientation": "portrait"
+  },
+  "widgets": [
+    {
+      "id": "btn-watcher-status",
+      "type": "toggle",
+      "col": 0,
+      "row": 0,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "WATCHER",
+        "sublabel": "PAUSE / RUN",
+        "icon": "eye.fill",
+        "accentColor": "#10B981",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.9 },
+      "config": { "stateSource": "watcher.status" },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "togglePause" }
+      }
+    },
+    {
+      "id": "btn-watcher-kill",
+      "type": "toggle",
+      "col": 2,
+      "row": 0,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "KILL SW",
+        "sublabel": "EMERGENCY",
+        "icon": "exclamationmark.octagon.fill",
+        "accentColor": "#EF4444",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "heavy_detent", "intensity": 1.0 },
+      "config": { "stateSource": "watcher.emergencyStop" },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "emergencyStop" }
+      }
+    },
+    {
+      "id": "btn-skip-intro",
+      "type": "button",
+      "col": 0,
+      "row": 1,
+      "colSpan": 2,
+      "rowSpan": 2,
+      "style": {
+        "label": "SKIP +85S",
+        "sublabel": "INTRO",
+        "icon": "forward.frame.fill",
+        "accentColor": "#F59E0B",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.95 },
+      "config": { "stateSource": "watcher.lastAction" },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "skipIntro" }
+      }
+    },
+    {
+      "id": "btn-next-episode",
+      "type": "button",
+      "col": 2,
+      "row": 1,
+      "colSpan": 2,
+      "rowSpan": 2,
+      "style": {
+        "label": "NEXT EP",
+        "sublabel": "AUTO CHAIN",
+        "icon": "forward.end.fill",
+        "accentColor": "#38BDF8",
+        "material": "anodized"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.95 },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "nextEpisode" }
+      }
+    },
+    {
+      "id": "btn-speed-step",
+      "type": "button",
+      "col": 0,
+      "row": 3,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "1X",
+        "sublabel": "SPEED STEP",
+        "icon": "gauge.high",
+        "accentColor": "#A78BFA",
+        "material": "matte"
+      },
+      "haptic": { "profile": "fine_detent", "intensity": 0.85 },
+      "config": { "stateSource": "watcher.speed" },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "speedStep" }
+      }
+    },
+    {
+      "id": "btn-speed-reset",
+      "type": "button",
+      "col": 2,
+      "row": 3,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "1X RESET",
+        "sublabel": "NORMAL",
+        "icon": "arrow.counterclockwise",
+        "accentColor": "#94A3B8",
+        "material": "matte"
+      },
+      "haptic": { "profile": "soft_tap", "intensity": 0.8 },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "speedReset" }
+      }
+    },
+    {
+      "id": "btn-speed-2x",
+      "type": "button",
+      "col": 0,
+      "row": 4,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "2X",
+        "icon": "bolt.fill",
+        "accentColor": "#A78BFA",
+        "material": "matte"
+      },
+      "haptic": { "profile": "soft_tap", "intensity": 0.75 },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "speedSet", "playbackRate": 2.0 }
+      }
+    },
+    {
+      "id": "btn-speed-4x",
+      "type": "button",
+      "col": 1,
+      "row": 4,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "4X",
+        "icon": "bolt.fill",
+        "accentColor": "#A78BFA",
+        "material": "matte"
+      },
+      "haptic": { "profile": "soft_tap", "intensity": 0.8 },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "speedSet", "playbackRate": 4.0 }
+      }
+    },
+    {
+      "id": "btn-speed-8x",
+      "type": "button",
+      "col": 2,
+      "row": 4,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "8X",
+        "icon": "bolt.fill",
+        "accentColor": "#F97316",
+        "material": "matte"
+      },
+      "haptic": { "profile": "soft_tap", "intensity": 0.85 },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "speedSet", "playbackRate": 8.0 }
+      }
+    },
+    {
+      "id": "btn-speed-16x",
+      "type": "button",
+      "col": 3,
+      "row": 4,
+      "colSpan": 1,
+      "rowSpan": 1,
+      "style": {
+        "label": "16X",
+        "icon": "bolt.fill",
+        "accentColor": "#FB7185",
+        "material": "matte"
+      },
+      "haptic": { "profile": "heavy_detent", "intensity": 0.9 },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "speedSet", "playbackRate": 16.0 }
+      }
+    },
+    {
+      "id": "btn-watcher-mute",
+      "type": "toggle",
+      "col": 0,
+      "row": 5,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "MUTE",
+        "sublabel": "AUDIO",
+        "icon": "speaker.slash.fill",
+        "accentColor": "#EF4444",
+        "material": "matte"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.9 },
+      "config": { "stateSource": "watcher.mute" },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "toggleMute" }
+      }
+    },
+    {
+      "id": "btn-watcher-fullscreen",
+      "type": "button",
+      "col": 2,
+      "row": 5,
+      "colSpan": 2,
+      "rowSpan": 1,
+      "style": {
+        "label": "FULLSCREEN",
+        "sublabel": "PLAYER",
+        "icon": "arrow.up.left.and.arrow.down.right",
+        "accentColor": "#38BDF8",
+        "material": "translucent"
+      },
+      "haptic": { "profile": "mechanical_click", "intensity": 0.85 },
+      "bindings": {
+        "press": { "type": "watcherControl", "watcherCommand": "toggleFullscreen" }
+      }
+    }
+  ]
+}
