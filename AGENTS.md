@@ -35,6 +35,18 @@ Always use the root `Makefile` targets rather than raw `swift build` / `swift te
 - **Mobile (`apps/mobile`)**: Import `package:material_ui/material_ui.dart` (not `package:flutter/material.dart`) to match the existing app. Trigger local `TactileEngine` haptics immediately (<5ms) before awaiting network I/O.
 - **Protocol Changes**: Whenever editing `protocol/schema/v1/`, `protocol/fixtures/`, wire messages, widget/action types, or haptic profiles, use the `protocol-sync` skill (`.agents/skills/protocol-sync/SKILL.md`) to keep schemas, fixtures, Swift models, Dart models, `icon_mapper.dart`, and both test suites in sync. Note that `MacroDeckCoreTests.swift` and `widget_test.dart` list fixture filenames explicitly.
 
+## JSON Schema & Fixture Validation
+
+- **Do**:
+  - Validate schemas and fixtures strictly with `make protocol-check` and `check-jsonschema` (Draft 2020-12), and always follow up with live runtime test runs (`make macos-test`, `make mobile-test`, `make secrets-check`) rather than trusting static checks alone.
+  - Keep shared fixtures in `protocol/fixtures/*.json` directly validatable as top-level documents against `protocol/schema/v1/profile.schema.json`, and configure IDE schema associations externally (`.vscode/settings.json`, local `.idea/jsonSchemas.xml`).
+  - Only add shared JSON fixture files when both Swift and Dart tests genuinely exercise them; inline small single-test payloads directly inside test code instead of creating unschema'd multi-scenario wrapper JSON files.
+  - Keep intentionally non-v1 forward-compatibility fixtures isolated under `protocol/fixtures/compat/` (never mapped to the strict v1 schema).
+- **Don't**:
+  - Do **not** run ad-hoc `python3 -c` one-liners or custom extractors to validate JSON against schemas; always use `make protocol-check` or `check-jsonschema`.
+  - Do **not** add an inline `"$schema"` property to `protocol/fixtures/*.json` (`profile.schema.json` enforces `"additionalProperties": false`), `.agents/hooks.json` (top-level keys are hook group identifiers), `.vscode/settings.json`, or Xcode `Assets.xcassets/**/Contents.json`.
+  - Do **not** commit dead/untested scenario blocks or synthetic hex token strings inside JSON fixtures that drift from runtime behavior or force `.gitleaks.toml` allowlist exceptions.
+
 ## Git & Revert Safety
 
 - Before starting multi-file refactors or broad edits, check `git status` so uncommitted work isn't mixed with new changes; suggest a branch or checkpoint commit when the working tree already has unrelated edits.

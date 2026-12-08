@@ -22,7 +22,10 @@ description: >-
 ## 2. Update Shared Fixtures
 
 - Update existing profiles or add new v1 profiles in `protocol/fixtures/*.json`.
-- If you add or rename a top-level v1 fixture file, update the explicit fixture filename lists in **both** test suites:
+- **Do** keep every file in `protocol/fixtures/*.json` a standalone top-level document directly validatable by `check-jsonschema --schemafile protocol/schema/v1/profile.schema.json` (and map it in `.vscode/settings.json` / local `.idea/jsonSchemas.xml` instead of adding inline `"$schema"`).
+- **Do** isolate intentionally non-v1 forward-compatibility fixtures under `protocol/fixtures/compat/` (excluded from strict v1 profile schema matching).
+- **Don't** add unschema'd multi-scenario wrapper JSON files, dead/untested fixture sections, or synthetic hex tokens that require `.gitleaks.toml` allowlists—inline small handshake/unit-test payloads directly in the Swift and Dart tests instead.
+- If you add or rename a top-level v1 fixture file in `protocol/fixtures/*.json`, update the explicit fixture filename lists in **both** test suites:
   - `apps/macos/Tests/MacroDeckCoreTests/MacroDeckCoreTests.swift` (`expectedFiles`)
   - `apps/mobile/test/widget_test.dart` (the `'decodes all shared JSON fixtures from protocol/fixtures'` test)
 - Compatibility / forward-compat / handshake scenario fixtures live under `protocol/fixtures/compat/*.json`. `validate_protocol.py` checks them for valid JSON syntax and validates embedded known wire-message envelopes against `messages.schema.json` without rejecting intentional future/unknown fields or widgets.
@@ -52,15 +55,16 @@ description: >-
 
 ## 6. Validate End-to-End
 
-1. Run the canonical protocol check target (runs validator unit tests, `validate_protocol.py --strict` for schemas/fixtures/grid/semantics/Swift-Dart enum sync/icon coverage, and Draft 2020-12 `check-jsonschema` checks when installed):
+1. Run the canonical protocol & schema validation target (runs validator unit tests, `validate_protocol.py --strict` for schemas/fixtures/grid/semantics/Swift-Dart enum sync/icon coverage, and Draft 2020-12 `check-jsonschema` checks when installed). Do **not** use ad-hoc `python3 -c` validation snippets:
 
    ```bash
    make protocol-check
    ```
 
-2. Run both platform test suites via the root `Makefile`:
+2. Run both live platform test suites and secret scanning via the root `Makefile` (never rely on static schema checks alone):
 
    ```bash
    make macos-test
    make mobile-test
+   make secrets-check
    ```
