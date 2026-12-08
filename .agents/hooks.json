@@ -1,12 +1,26 @@
 {
-  "protocol-validator": {
-    "PostToolUse": [
+  "secrets-and-env-guard": {
+    "PreToolUse": [
       {
-        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file",
+        "matcher": "read_file|view_file|client_view_file|studio_read_file|mcp_ide-tools_studio_read_file|grep|grep_search|studio_grep|mcp_ide-tools_studio_grep|run_command|run_shell_command|studio_run_shell_command|mcp_ide-tools_studio_run_shell_command",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ./scripts/protocol_post_edit_hook.py",
+            "command": "python3 .agents/scripts/secrets_pre_tool_guard.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "protocol-validator": {
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|client_edit_file|client_create_file|studio_write_file|studio_replace_file_content|studio_multi_replace_file_content|mcp_ide-tools_studio_write_file|mcp_ide-tools_studio_replace_file_content|mcp_ide-tools_studio_multi_replace_file_content",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 .agents/scripts/protocol_post_edit_hook.py",
             "timeout": 10
           }
         ]

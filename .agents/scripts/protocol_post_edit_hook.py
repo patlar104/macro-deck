@@ -48,22 +48,32 @@ def main() -> int:
         return 0
 
     tool_call = payload.get("toolCall")
-    if not isinstance(tool_call, dict):
-        print("{}")
-        return 0
+    if isinstance(tool_call, dict):
+        args = tool_call.get("args")
+    else:
+        args = payload.get("tool_input")
 
-    args = tool_call.get("args")
     if not isinstance(args, dict):
         print("{}")
         return 0
 
-    target_raw = (
-        args.get("Path")
-        or args.get("path")
-        or args.get("TargetFile")
-        or args.get("targetFile")
+    target_raw = next(
+        (
+            val.strip()
+            for key in (
+                "absolutePath",
+                "absolute_path",
+                "Path",
+                "path",
+                "TargetFile",
+                "targetFile",
+                "target_file",
+            )
+            if isinstance((val := args.get(key)), str) and val.strip()
+        ),
+        None,
     )
-    if not isinstance(target_raw, str) or not target_raw:
+    if not target_raw:
         print("{}")
         return 0
 

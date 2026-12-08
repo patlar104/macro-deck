@@ -642,17 +642,33 @@ class ProtocolPostEditHookTests(unittest.TestCase):
             data["bogusKey"] = True
             bad.write_text(json.dumps(data), encoding="utf-8")
 
-            proc = subprocess.run(
-                [sys.executable, str(root / ".agents" / "scripts" / "protocol_post_edit_hook.py")],
-                cwd=root / ".agents",
-                input=json.dumps({"toolCall": {"name": "edit_file", "args": {"Path": str(bad)}}}),
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-            out = json.loads(proc.stdout)
-            self.assertIn("overwriteResult", out)
-            self.assertIn("bogusKey", out["overwriteResult"])
+            for payload in (
+                {"toolCall": {"name": "edit_file", "args": {"Path": str(bad)}}},
+                {
+                    "toolCall": {
+                        "name": "mcp_ide-tools_studio_replace_file_content",
+                        "args": {"absolutePath": str(bad)},
+                    }
+                },
+                {
+                    "toolCall": {
+                        "name": "client_edit_file",
+                        "args": {"target_file": str(bad)},
+                    }
+                },
+                {"tool_input": {"absolute_path": str(bad)}},
+            ):
+                proc = subprocess.run(
+                    [sys.executable, str(root / ".agents" / "scripts" / "protocol_post_edit_hook.py")],
+                    cwd=root / ".agents",
+                    input=json.dumps(payload),
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                out = json.loads(proc.stdout)
+                self.assertIn("overwriteResult", out, f"Failed for payload {payload}")
+                self.assertIn("bogusKey", out["overwriteResult"])
 
     def test_hook_watches_icon_mapper_and_surfaces_strict_drift(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
