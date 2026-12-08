@@ -17,6 +17,7 @@ apps/mobile/android/local.properties
 # Python
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # Local AI session state
 .github/copilot-memories.jsonl

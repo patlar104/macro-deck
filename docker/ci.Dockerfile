@@ -3,9 +3,9 @@ FROM python:3.15.0-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 
-RUN pip install --no-cache-dir check-jsonschema==0.40.0 regex==2026.12.8
+RUN pip install --no-cache-dir check-jsonschema==0.40.0 pytest==9.2.0 regex==2026.12.8
 
 WORKDIR /repo
 
 ENTRYPOINT ["sh", "-eu", "-c"]
-CMD ["python3 .agents/skills/protocol-sync/scripts/test_validate_protocol.py && python3 .agents/skills/protocol-sync/scripts/validate_protocol.py --strict && check-jsonschema --check-metaschema protocol/schema/v1/profile.schema.json protocol/schema/v1/messages.schema.json && check-jsonschema --schemafile protocol/schema/v1/profile.schema.json protocol/fixtures/*.json"]
+CMD ["pytest && python3 .agents/skills/protocol-sync/scripts/validate_protocol.py --strict && check-jsonschema --check-metaschema protocol/schema/v1/profile.schema.json protocol/schema/v1/messages.schema.json && check-jsonschema --schemafile protocol/schema/v1/profile.schema.json protocol/fixtures/*.json"]
