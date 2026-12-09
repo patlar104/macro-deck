@@ -3,7 +3,7 @@ FROM python:3.12.16-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 
-RUN pip install --no-cache-dir check-jsonschema==0.40.0
+RUN pip install --no-cache-dir check-jsonschema==0.40.0 regex==2026.12.8
 
 WORKDIR /repo
 

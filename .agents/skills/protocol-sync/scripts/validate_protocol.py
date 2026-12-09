@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency validator for Macro Deck v1 protocol schemas, fixtures, and Swift/Dart sync.
+"""Validator for Macro Deck v1 protocol schemas, fixtures, and Swift/Dart sync.
 
 Checks:
   1. Valid JSON syntax for all files under protocol/schema/v1/ and protocol/fixtures/ (including compat/).
@@ -12,7 +12,7 @@ Checks:
      - Binding keys match ActionExecutor.swift dispatch keys
      - Action required fields match ActionExecutor.swift runtime expectations
      - Slider config min < max
-     - matchRules.windowTitleRegex compiles as valid regex
+     - matchRules.windowTitleRegex validates against ICU/NSRegularExpression syntax
   6. Cross-repo drift warnings (exit non-zero with --strict):
      - Fixture files missing from MacroDeckCoreTests.swift expectedFiles or widget_test.dart fixture test
      - Icon tokens used in fixtures that are not mapped in icon_mapper.dart (comment-safe)
@@ -29,6 +29,11 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
+
+try:
+    import regex as _icu_regex_lib  # type: ignore[import-not-found]
+except ImportError:
+    _icu_regex_lib = None
 
 # Exact binding keys dispatched by apps/macos/Sources/MacroDeckCore/Actions/ActionExecutor.swift
 VALID_BINDING_KEYS = frozenset(
@@ -482,106 +487,31 @@ def validate_grid_geometry(
 
 
 def validate_icu_regex(pattern: str) -> str | None:
-    """Validate a regex pattern against the ICU dialect used by NSRegularExpression.
+    """Validate a regex against the ICU dialect used by NSRegularExpression.
 
-    Translates ICU-specific constructs not natively accepted by Python's `re`
-    (`(?<name>...)`, `\\k<name>`, `\\p{...}`, `\\P{...}`, `\\X`) while rejecting
-    Python-only syntax (`(?P<name>...)`, `(?P=name)`) that NSRegularExpression rejects.
-    Returns an error description string if invalid, or None if valid.
+    Uses the `regex` package when installed (CI/Docker), with a compact stdlib `re` fallback.
     """
-    out: list[str] = []
-    i = 0
-    n = len(pattern)
-    in_char_class = False
+    if re.search(r"(?<!\\)\(\?P", pattern):
+        return "Python-style '(?P...)' syntax is not valid in ICU/NSRegularExpression; use '(?<name>...)'"
 
-    while i < n:
-        ch = pattern[i]
-        if ch == "\\":
-            if i + 1 >= n:
-                return "trailing backslash"
-            nxt = pattern[i + 1]
-            if nxt == "Q":
-                # ICU literal quote \Q...\E
-                end_q = pattern.find("\\E", i + 2)
-                literal = pattern[i + 2 :] if end_q == -1 else pattern[i + 2 : end_q]
-                out.append(re.escape(literal))
-                i = n if end_q == -1 else end_q + 2
-                continue
-            if nxt in ("p", "P"):
-                if i + 2 >= n or pattern[i + 2] != "{":
-                    return f"expected '{{' after \\{nxt} at position {i}"
-                close = pattern.find("}", i + 3)
-                if close == -1:
-                    return f"unterminated \\{nxt}{{...}} property escape at position {i}"
-                prop_name = pattern[i + 3 : close].strip()
-                if not prop_name or not re.fullmatch(r"[A-Za-z0-9_=:\-^ ]+", prop_name):
-                    return f"invalid Unicode property name {prop_name!r} at position {i}"
-                out.append("a" if in_char_class else ".")
-                i = close + 1
-                continue
-            if not in_char_class and nxt == "X":
-                out.append("(?:.|\\n)")
-                i += 2
-                continue
-            if not in_char_class and nxt == "k":
-                if i + 2 >= n or pattern[i + 2] != "<":
-                    return f"expected '<name>' after \\k at position {i}"
-                close = pattern.find(">", i + 3)
-                if close == -1:
-                    return f"unterminated \\k<...> backreference at position {i}"
-                name = pattern[i + 3 : close]
-                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", name):
-                    return f"invalid ICU capture group name {name!r} at position {i}"
-                out.append(f"(?P={name})")
-                i = close + 1
-                continue
-            out.append(ch)
-            out.append(nxt)
-            i += 2
-            continue
+    normalized = re.sub(r"\\Q(.*?)(?:\\E|$)", lambda m: re.escape(m.group(1)), pattern, flags=re.DOTALL)
+    normalized = re.sub(r"\\k<([A-Za-z][A-Za-z0-9]*)>", r"(?P=\1)", normalized)
 
-        if not in_char_class:
-            if ch == "[":
-                in_char_class = True
-                out.append(ch)
-                i += 1
-                # A leading ']' or '^]' inside a character class is literal
-                if i < n and pattern[i] == "^":
-                    out.append("^")
-                    i += 1
-                if i < n and pattern[i] == "]":
-                    out.append("\\]")
-                    i += 1
-                continue
-            if ch == "(" and i + 2 < n and pattern[i + 1] == "?":
-                if pattern[i + 2] == "P":
-                    return f"Python-style '(?P...)' syntax at position {i} is not valid in ICU/NSRegularExpression; use '(?<name>...)'"
-                if pattern[i + 2] == "<" and (i + 3 >= n or pattern[i + 3] not in ("=", "!")):
-                    close = pattern.find(">", i + 3)
-                    if close == -1:
-                        return f"unterminated ICU named capture group at position {i}"
-                    name = pattern[i + 3 : close]
-                    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", name):
-                        return f"invalid ICU capture group name {name!r} at position {i}"
-                    out.append(f"(?P<{name}>")
-                    i = close + 1
-                    continue
-        else:
-            if ch == "]":
-                in_char_class = False
+    if _icu_regex_lib is not None:
+        try:
+            _icu_regex_lib.compile(normalized, _icu_regex_lib.V1)
+            return None
+        except _icu_regex_lib.error as exc:
+            return str(exc)
 
-        out.append(ch)
-        i += 1
-
-    if in_char_class:
-        return "unterminated character set"
-
-    translated = "".join(out)
+    normalized = re.sub(r"\(\?<([A-Za-z][A-Za-z0-9]*)>", r"(?P<\1>", normalized)
+    normalized = re.sub(r"\\[pP]\{[A-Za-z0-9_=:\-^ ]+\}", "a", normalized)
+    normalized = re.sub(r"\\X", ".", normalized)
     try:
-        re.compile(translated)
+        re.compile(normalized)
+        return None
     except re.error as exc:
         return str(exc)
-    return None
 
 
 def validate_profile_semantics(

@@ -30,6 +30,9 @@ jobs:
         with:
           python-version: "3.12.16"
 
+      - name: Install Python protocol validation tools
+        run: python3 -m pip install --quiet check-jsonschema==0.40.0 regex==2026.12.8
+
       - name: Run protocol validator unit tests & fixture check
         run: |
           PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/protocol-sync/scripts/test_validate_protocol.py
@@ -37,7 +40,6 @@ jobs:
 
       - name: Validate JSON Schemas (Draft 2020-12 metaschema + fixtures)
         run: |
-          python3 -m pip install --quiet check-jsonschema==0.40.0
           check-jsonschema --check-metaschema protocol/schema/v1/profile.schema.json protocol/schema/v1/messages.schema.json
           check-jsonschema --schemafile protocol/schema/v1/profile.schema.json protocol/fixtures/*.json
 
