@@ -1,5 +1,5 @@
 # Pinned official Python slim image (multi-arch: native linux/arm64 & linux/amd64)
-FROM python:3.12.16-slim
+FROM python:3.15.0-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 
