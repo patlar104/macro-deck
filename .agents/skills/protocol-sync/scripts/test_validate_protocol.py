@@ -344,19 +344,48 @@ class ValidateProtocolTests(unittest.TestCase):
         vp.validate_against_schema("x", {"not": {"const": "x"}}, schemas, "base.json", "v", errors)
         self.assertEqual(len(errors), 1)
 
-    def test_static_ref_check_catches_broken_ref_in_messages_schema(self) -> None:
+    def test_static_ref_check_catches_broken_ref_and_ignores_literal_data(self) -> None:
         schemas = {
             "messages.schema.json": {
-                "oneOf": [{"properties": {"state": {"$ref": "#/$defs/doesNotExist"}}}],
-                "$defs": {},
+                "oneOf": [
+                    {
+                        "properties": {
+                            "state": {"$ref": "#/$defs/doesNotExist"},
+                            "meta": {
+                                "type": "object",
+                                "const": {"$ref": "#/$defs/literalNotARef"},
+                                "default": {"$ref": "#/$defs/alsoLiteral"},
+                                "examples": [{"$ref": "#/$defs/exampleLiteral"}],
+                                "enum": [{"$ref": "#/$defs/enumLiteral"}],
+                            },
+                        }
+                    }
+                ],
+                "$defs": {
+                    "unusedDef": {"$ref": "#/$defs/missingInUnusedDef"},
+                },
             }
         }
         errors: list[str] = []
         vp.validate_schema_refs(schemas, errors)
-        self.assertEqual(len(errors), 1)
-        self.assertIn("broken $ref", errors[0])
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(any("doesNotExist" in e for e in errors), errors)
+        self.assertTrue(any("missingInUnusedDef" in e for e in errors), errors)
+        self.assertFalse(any("Literal" in e for e in errors), errors)
 
-    def test_profile_semantics_binding_keys_actions_slider_and_regex(self) -> None:
+    def test_profile_semantics_binding_keys_actions_slider_and_icu_regex(self) -> None:
+        # Valid ICU/NSRegularExpression patterns (including named captures rejected by Python re)
+        for valid_icu in (
+            r"(?<project>[A-Za-z0-9_-]+)\.xcodeproj",
+            r"(?<tag>[A-Za-z]+)-\k<tag>",
+            r"(?<=Xcode - )\p{L}+",
+            r"\X+\Q[literal]\E",
+        ):
+            self.assertIsNone(vp.validate_icu_regex(valid_icu), f"Expected valid ICU regex: {valid_icu}")
+
+        # Python-only named capture syntax is invalid in NSRegularExpression
+        self.assertIsNotNone(vp.validate_icu_regex(r"(?P<project>[A-Za-z]+)"))
+
         errors: list[str] = []
         vp.validate_profile_semantics(
             {
@@ -376,7 +405,7 @@ class ValidateProtocolTests(unittest.TestCase):
             "bad.json",
             errors,
         )
-        self.assertTrue(any("not a valid regex" in e for e in errors), errors)
+        self.assertTrue(any("not a valid ICU regex" in e for e in errors), errors)
         self.assertTrue(any("config.min" in e for e in errors), errors)
         self.assertTrue(any("binding key 'onPress'" in e for e in errors), errors)
         self.assertTrue(any("hotkey action requires non-empty 'key'" in e for e in errors), errors)
@@ -388,8 +417,12 @@ class ValidateProtocolTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             shutil.copytree(REPO_ROOT / "protocol", root / "protocol")
-            compat_dir = root / "protocol" / "fixtures" / "compat"
-            compat_dir.mkdir(parents=True)
+            fixtures_dir = root / "protocol" / "fixtures"
+            starting_compat = len(
+                [p for p in fixtures_dir.rglob("*.json") if p.parent != fixtures_dir]
+            )
+            compat_dir = fixtures_dir / "compat"
+            compat_dir.mkdir(parents=True, exist_ok=True)
             # Valid compat file with known wire message + intentional future unknown message
             (compat_dir / "ok-handshake.json").write_text(
                 json.dumps(
@@ -412,11 +445,16 @@ class ValidateProtocolTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertIn("2 compat fixture(s)", proc.stdout)
+            self.assertIn(f"{starting_compat + 2} compat fixture(s)", proc.stdout)
 
-            # Malformed known wire message in compat/ must be caught
+            # Malformed known wire messages (missing hostName AND missing/invalid v) must be caught
             (compat_dir / "bad-wire.json").write_text(
-                json.dumps({"brokenOk": {"v": 1, "type": "auth.ok", "hostId": "h1"}}),
+                json.dumps(
+                    {
+                        "brokenOk": {"v": "1", "type": "auth.ok", "hostId": "h1"},
+                        "missingVersion": {"type": "auth.ok", "hostId": "h1", "hostName": "Mac"},
+                    }
+                ),
                 encoding="utf-8",
             )
             proc = subprocess.run(
@@ -427,6 +465,8 @@ class ValidateProtocolTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 1)
             self.assertIn("missing required property 'hostName'", proc.stderr)
+            self.assertIn("expected integer, got str", proc.stderr)
+            self.assertIn("missing required property 'v'", proc.stderr)
 
     def test_scoped_dart_fixture_list_and_comment_safe_icon_mapper(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -511,6 +551,7 @@ class ValidateProtocolTests(unittest.TestCase):
             dart_dest.write_text(
                 (REPO_ROOT / "apps" / "mobile" / "lib" / "core" / "protocol" / "deck_models.dart")
                 .read_text(encoding="utf-8")
+                .replace("slider('slider'),", "")
                 .replace("slider('slider');", ";"),
                 encoding="utf-8",
             )

@@ -220,30 +220,61 @@ def _matches_type(value: Any, expected_type: str) -> bool:
     return True
 
 
-def validate_schema_refs(schemas: dict[str, dict[str, Any]], errors: list[str]) -> None:
-    """Walk all schema documents and verify every $ref resolves to a valid schema object."""
+_SINGLE_SUBSCHEMA_KEYWORDS = frozenset(
+    {
+        "additionalProperties",
+        "items",
+        "additionalItems",
+        "contains",
+        "propertyNames",
+        "not",
+        "if",
+        "then",
+        "else",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+        "contentSchema",
+    }
+)
+_LIST_SUBSCHEMA_KEYWORDS = frozenset({"allOf", "anyOf", "oneOf", "prefixItems"})
+_MAP_SUBSCHEMA_KEYWORDS = frozenset(
+    {"$defs", "definitions", "properties", "patternProperties", "dependentSchemas"}
+)
 
-    def _walk(node: Any, schema_name: str, loc: str) -> None:
-        if isinstance(node, dict):
-            if "$ref" in node:
-                ref = node["$ref"]
-                if not isinstance(ref, str):
-                    errors.append(f"{schema_name}{loc}: invalid non-string $ref {ref!r}")
-                else:
-                    try:
-                        resolve_ref(schemas, schema_name, ref)
-                    except (KeyError, ValueError, TypeError) as exc:
-                        errors.append(f"{schema_name}{loc}: broken $ref {ref!r} ({exc})")
-            for key, val in node.items():
-                if key == "$ref":
-                    continue
-                _walk(val, schema_name, f"{loc}.{key}")
-        elif isinstance(node, list):
-            for idx, item in enumerate(node):
-                _walk(item, schema_name, f"{loc}[{idx}]")
+
+def validate_schema_refs(schemas: dict[str, dict[str, Any]], errors: list[str]) -> None:
+    """Walk schema-valued keywords across all schema documents and verify every $ref resolves."""
+
+    def _walk_schema(node: Any, schema_name: str, loc: str) -> None:
+        if not isinstance(node, dict):
+            return
+        if "$ref" in node:
+            ref = node["$ref"]
+            if not isinstance(ref, str):
+                errors.append(f"{schema_name}{loc}: invalid non-string $ref {ref!r}")
+            else:
+                try:
+                    resolve_ref(schemas, schema_name, ref)
+                except (KeyError, ValueError, TypeError) as exc:
+                    errors.append(f"{schema_name}{loc}: broken $ref {ref!r} ({exc})")
+
+        for key, val in node.items():
+            if key in _SINGLE_SUBSCHEMA_KEYWORDS:
+                if isinstance(val, dict):
+                    _walk_schema(val, schema_name, f"{loc}.{key}")
+            elif key in _LIST_SUBSCHEMA_KEYWORDS:
+                if isinstance(val, list):
+                    for idx, item in enumerate(val):
+                        if isinstance(item, dict):
+                            _walk_schema(item, schema_name, f"{loc}.{key}[{idx}]")
+            elif key in _MAP_SUBSCHEMA_KEYWORDS:
+                if isinstance(val, dict):
+                    for sub_key, sub_val in val.items():
+                        if isinstance(sub_val, dict):
+                            _walk_schema(sub_val, schema_name, f"{loc}.{key}.{sub_key}")
 
     for name, doc in sorted(schemas.items()):
-        _walk(doc, name, "")
+        _walk_schema(doc, name, "")
 
 
 def validate_against_schema(
@@ -450,6 +481,109 @@ def validate_grid_geometry(
                     occupied[(c, r)] = str(wid)
 
 
+def validate_icu_regex(pattern: str) -> str | None:
+    """Validate a regex pattern against the ICU dialect used by NSRegularExpression.
+
+    Translates ICU-specific constructs not natively accepted by Python's `re`
+    (`(?<name>...)`, `\\k<name>`, `\\p{...}`, `\\P{...}`, `\\X`) while rejecting
+    Python-only syntax (`(?P<name>...)`, `(?P=name)`) that NSRegularExpression rejects.
+    Returns an error description string if invalid, or None if valid.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(pattern)
+    in_char_class = False
+
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            if i + 1 >= n:
+                return "trailing backslash"
+            nxt = pattern[i + 1]
+            if nxt == "Q":
+                # ICU literal quote \Q...\E
+                end_q = pattern.find("\\E", i + 2)
+                literal = pattern[i + 2 :] if end_q == -1 else pattern[i + 2 : end_q]
+                out.append(re.escape(literal))
+                i = n if end_q == -1 else end_q + 2
+                continue
+            if nxt in ("p", "P"):
+                if i + 2 >= n or pattern[i + 2] != "{":
+                    return f"expected '{{' after \\{nxt} at position {i}"
+                close = pattern.find("}", i + 3)
+                if close == -1:
+                    return f"unterminated \\{nxt}{{...}} property escape at position {i}"
+                prop_name = pattern[i + 3 : close].strip()
+                if not prop_name or not re.fullmatch(r"[A-Za-z0-9_=:\-^ ]+", prop_name):
+                    return f"invalid Unicode property name {prop_name!r} at position {i}"
+                out.append("a" if in_char_class else ".")
+                i = close + 1
+                continue
+            if not in_char_class and nxt == "X":
+                out.append("(?:.|\\n)")
+                i += 2
+                continue
+            if not in_char_class and nxt == "k":
+                if i + 2 >= n or pattern[i + 2] != "<":
+                    return f"expected '<name>' after \\k at position {i}"
+                close = pattern.find(">", i + 3)
+                if close == -1:
+                    return f"unterminated \\k<...> backreference at position {i}"
+                name = pattern[i + 3 : close]
+                if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", name):
+                    return f"invalid ICU capture group name {name!r} at position {i}"
+                out.append(f"(?P={name})")
+                i = close + 1
+                continue
+            out.append(ch)
+            out.append(nxt)
+            i += 2
+            continue
+
+        if not in_char_class:
+            if ch == "[":
+                in_char_class = True
+                out.append(ch)
+                i += 1
+                # A leading ']' or '^]' inside a character class is literal
+                if i < n and pattern[i] == "^":
+                    out.append("^")
+                    i += 1
+                if i < n and pattern[i] == "]":
+                    out.append("\\]")
+                    i += 1
+                continue
+            if ch == "(" and i + 2 < n and pattern[i + 1] == "?":
+                if pattern[i + 2] == "P":
+                    return f"Python-style '(?P...)' syntax at position {i} is not valid in ICU/NSRegularExpression; use '(?<name>...)'"
+                if pattern[i + 2] == "<" and (i + 3 >= n or pattern[i + 3] not in ("=", "!")):
+                    close = pattern.find(">", i + 3)
+                    if close == -1:
+                        return f"unterminated ICU named capture group at position {i}"
+                    name = pattern[i + 3 : close]
+                    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", name):
+                        return f"invalid ICU capture group name {name!r} at position {i}"
+                    out.append(f"(?P<{name}>")
+                    i = close + 1
+                    continue
+        else:
+            if ch == "]":
+                in_char_class = False
+
+        out.append(ch)
+        i += 1
+
+    if in_char_class:
+        return "unterminated character set"
+
+    translated = "".join(out)
+    try:
+        re.compile(translated)
+    except re.error as exc:
+        return str(exc)
+    return None
+
+
 def validate_profile_semantics(
     profile: dict[str, Any],
     rel: str,
@@ -460,10 +594,9 @@ def validate_profile_semantics(
     if isinstance(match_rules, dict):
         regex = match_rules.get("windowTitleRegex")
         if isinstance(regex, str):
-            try:
-                re.compile(regex)
-            except re.error as exc:
-                errors.append(f"{rel}: matchRules.windowTitleRegex is not a valid regex ({exc})")
+            regex_err = validate_icu_regex(regex)
+            if regex_err is not None:
+                errors.append(f"{rel}: matchRules.windowTitleRegex is not a valid ICU regex ({regex_err})")
 
     widgets = profile.get("widgets")
     if not isinstance(widgets, list):
@@ -565,13 +698,16 @@ def validate_compat_wire_messages(
     def _walk(node: Any, path: str) -> None:
         if isinstance(node, dict):
             msg_type = node.get("type")
-            if is_int(node.get("v")) and isinstance(msg_type, str):
+            if isinstance(msg_type, str):
                 branch = known_branches.get(msg_type)
                 if branch is not None:
                     validate_against_schema(
                         node, branch, schemas, "messages.schema.json", path, errors
                     )
-                return
+                    return
+                if "v" in node:
+                    # Intentional unknown/future wire message type
+                    return
             for key, val in node.items():
                 _walk(val, f"{path}.{key}")
         elif isinstance(node, list):
