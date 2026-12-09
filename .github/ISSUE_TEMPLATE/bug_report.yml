@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a bug in the macOS companion, mobile controller, or protocol
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Please do not report security vulnerabilities here. Use
+        [GitHub Private Vulnerability Reporting](https://github.com/patlar104/macro-deck/security/advisories/new)
+        instead.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - macOS Companion (apps/macos)
+        - Mobile Controller (apps/mobile)
+        - Protocol / Schemas (protocol/)
+        - Build / CI
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - macOS version:
+        - iOS / Android version:
+        - App flavor (prod / debug):
