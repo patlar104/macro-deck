@@ -21,29 +21,31 @@ jobs:
       pull-requests: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12.16"
+
+      - name: Install Python protocol validation tools
+        run: python3 -m pip install --quiet check-jsonschema==0.40.0 regex==2026.12.8
 
       - name: Run protocol validator unit tests & fixture check
         run: |
           PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/protocol-sync/scripts/test_validate_protocol.py
-          python3 .agents/skills/protocol-sync/scripts/validate_protocol.py
+          python3 .agents/skills/protocol-sync/scripts/validate_protocol.py --strict
 
       - name: Validate JSON Schemas (Draft 2020-12 metaschema + fixtures)
         run: |
-          python3 -m pip install --quiet check-jsonschema==0.40.0
           check-jsonschema --check-metaschema protocol/schema/v1/profile.schema.json protocol/schema/v1/messages.schema.json
           check-jsonschema --schemafile protocol/schema/v1/profile.schema.json protocol/fixtures/*.json
 
       - name: Scan for leaked secrets (Gitleaks)
         # Official gitleaks action (free for personal repositories)
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_VERSION: "8.30.1"
@@ -53,10 +55,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
           channel: stable
           cache: true
@@ -73,7 +75,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build macOS targets
         run: make macos-build

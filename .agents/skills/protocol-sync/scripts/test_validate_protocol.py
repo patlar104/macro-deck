@@ -288,6 +288,288 @@ class ValidateProtocolTests(unittest.TestCase):
             self.assertIn("expected array, got NoneType", proc.stderr)
             self.assertNotIn("Traceback", proc.stderr)
 
+    def test_bool_int_const_enum_and_unique_items_equality(self) -> None:
+        schemas = {"base.json": {}}
+
+        errors: list[str] = []
+        vp.validate_against_schema(True, {"const": 1}, schemas, "base.json", "v", errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("expected const 1", errors[0])
+
+        errors = []
+        vp.validate_against_schema(False, {"enum": [0, 1]}, schemas, "base.json", "v", errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("not in enum", errors[0])
+
+        errors = []
+        vp.validate_against_schema(1.0, {"const": 1}, schemas, "base.json", "v", errors)
+        self.assertEqual(errors, [])
+
+        errors = []
+        vp.validate_against_schema([1, 1.0], {"uniqueItems": True}, schemas, "base.json", "a", errors)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("unique", errors[0])
+
+        errors = []
+        vp.validate_against_schema([1, True], {"uniqueItems": True}, schemas, "base.json", "a", errors)
+        self.assertEqual(errors, [])
+
+    def test_union_type_and_extra_keywords(self) -> None:
+        schemas = {"base.json": {}}
+
+        errors: list[str] = []
+        vp.validate_against_schema(None, {"type": ["string", "null"]}, schemas, "base.json", "v", errors)
+        self.assertEqual(errors, [])
+
+        errors = []
+        vp.validate_against_schema(42, {"type": ["string", "null"]}, schemas, "base.json", "v", errors)
+        self.assertEqual(len(errors), 1)
+
+        errors = []
+        vp.validate_against_schema(0, {"exclusiveMinimum": 0}, schemas, "base.json", "n", errors)
+        self.assertEqual(len(errors), 1)
+
+        errors = []
+        vp.validate_against_schema(
+            {"badKey": 1},
+            {"propertyNames": {"enum": ["ok"]}},
+            schemas,
+            "base.json",
+            "obj",
+            errors,
+        )
+        self.assertEqual(len(errors), 1)
+
+        errors = []
+        vp.validate_against_schema("x", {"not": {"const": "x"}}, schemas, "base.json", "v", errors)
+        self.assertEqual(len(errors), 1)
+
+    def test_static_ref_check_catches_broken_ref_and_ignores_literal_data(self) -> None:
+        schemas = {
+            "messages.schema.json": {
+                "oneOf": [
+                    {
+                        "properties": {
+                            "state": {"$ref": "#/$defs/doesNotExist"},
+                            "meta": {
+                                "type": "object",
+                                "const": {"$ref": "#/$defs/literalNotARef"},
+                                "default": {"$ref": "#/$defs/alsoLiteral"},
+                                "examples": [{"$ref": "#/$defs/exampleLiteral"}],
+                                "enum": [{"$ref": "#/$defs/enumLiteral"}],
+                            },
+                        }
+                    }
+                ],
+                "$defs": {
+                    "unusedDef": {"$ref": "#/$defs/missingInUnusedDef"},
+                },
+            }
+        }
+        errors: list[str] = []
+        vp.validate_schema_refs(schemas, errors)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(any("doesNotExist" in e for e in errors), errors)
+        self.assertTrue(any("missingInUnusedDef" in e for e in errors), errors)
+        self.assertFalse(any("Literal" in e for e in errors), errors)
+
+    def test_profile_semantics_binding_keys_actions_slider_and_icu_regex(self) -> None:
+        # Valid ICU/NSRegularExpression patterns (including named captures rejected by Python re)
+        for valid_icu in (
+            r"(?<project>[A-Za-z0-9_-]+)\.xcodeproj",
+            r"(?<tag>[A-Za-z]+)-\k<tag>",
+            r"(?<=Xcode - )\p{L}+",
+            r"\X+\Q[literal]\E",
+        ):
+            self.assertIsNone(vp.validate_icu_regex(valid_icu), f"Expected valid ICU regex: {valid_icu}")
+
+        # Python-only named capture syntax is invalid in NSRegularExpression
+        self.assertIsNotNone(vp.validate_icu_regex(r"(?P<project>[A-Za-z]+)"))
+
+        errors: list[str] = []
+        vp.validate_profile_semantics(
+            {
+                "matchRules": {"windowTitleRegex": "[unclosed"},
+                "widgets": [
+                    {
+                        "id": "w1",
+                        "config": {"min": 1.0, "max": 0.5},
+                        "bindings": {
+                            "onPress": {"type": "hotkey"},
+                            "press": {"type": "modifierHold", "modifiers": []},
+                            "turnCW": {"type": "systemVolume"},
+                        },
+                    }
+                ],
+            },
+            "bad.json",
+            errors,
+        )
+        self.assertTrue(any("not a valid ICU regex" in e for e in errors), errors)
+        self.assertTrue(any("config.min" in e for e in errors), errors)
+        self.assertTrue(any("binding key 'onPress'" in e for e in errors), errors)
+        self.assertTrue(any("hotkey action requires non-empty 'key'" in e for e in errors), errors)
+        self.assertTrue(any("modifierHold action requires non-empty 'modifiers'" in e for e in errors), errors)
+        # systemVolume with omitted volumeMode/volumeStep is valid in ActionExecutor.swift
+        self.assertFalse(any("binding 'turnCW'" in e for e in errors), errors)
+
+    def test_compat_fixtures_json_syntax_and_known_wire_messages(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(REPO_ROOT / "protocol", root / "protocol")
+            fixtures_dir = root / "protocol" / "fixtures"
+            starting_compat = len(
+                [p for p in fixtures_dir.rglob("*.json") if p.parent != fixtures_dir]
+            )
+            compat_dir = fixtures_dir / "compat"
+            compat_dir.mkdir(parents=True, exist_ok=True)
+            # Valid compat file with known wire message + intentional future unknown message
+            (compat_dir / "ok-handshake.json").write_text(
+                json.dumps(
+                    {
+                        "knownOk": {"v": 1, "type": "auth.ok", "hostId": "h1", "hostName": "Mac"},
+                        "futureMsg": {"v": 2, "type": "future.telemetry", "payload": 1},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            # Future v2.0 profile with unknown fields should NOT fail v1 profile schema
+            (compat_dir / "future-profile.json").write_text(
+                json.dumps({"schemaVersion": "2.0", "widgets": [], "futureFlag": True}),
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(VALIDATOR_PATH), "--repo-root", str(root)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn(f"{starting_compat + 2} compat fixture(s)", proc.stdout)
+
+            # Malformed known wire messages (missing hostName AND missing/invalid v) must be caught
+            (compat_dir / "bad-wire.json").write_text(
+                json.dumps(
+                    {
+                        "brokenOk": {"v": "1", "type": "auth.ok", "hostId": "h1"},
+                        "missingVersion": {"type": "auth.ok", "hostId": "h1", "hostName": "Mac"},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            proc = subprocess.run(
+                [sys.executable, str(VALIDATOR_PATH), "--repo-root", str(root)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("missing required property 'hostName'", proc.stderr)
+            self.assertIn("expected integer, got str", proc.stderr)
+            self.assertIn("missing required property 'v'", proc.stderr)
+
+    def test_scoped_dart_fixture_list_and_comment_safe_icon_mapper(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            icon_mapper = root / "icon_mapper.dart"
+            icon_mapper.write_text(
+                "// case 'commented.out':\n"
+                "/* case 'block.commented': */\n"
+                "switch (x) {\n"
+                "  case 'a.icon' || 'b.icon': return 1;\n"
+                "  case \"c.icon\": return 2;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(vp.parse_mapped_icons(icon_mapper), {"a.icon", "b.icon", "c.icon"})
+
+            dart_test = (
+                "void main() {\n"
+                "  // default-desktop.json mentioned in a comment\n"
+                "  test('unrelated', () { final s = 'default-desktop.json'; });\n"
+                "  test('decodes all shared JSON fixtures from protocol/fixtures', () {\n"
+                "    for (final f in ['media-control.json', 'xcode-dev.json']) {}\n"
+                "  });\n"
+                "}\n"
+            )
+            block = vp.extract_dart_fixture_list(dart_test)
+            self.assertIsNotNone(block)
+            assert block is not None
+            self.assertNotIn("default-desktop.json", block)
+            self.assertIn("media-control.json", block)
+
+    def test_swift_and_dart_enum_sync_tolerates_unknown_sentinel_and_catches_drift(self) -> None:
+        swift_src = """
+        public enum WidgetType: String, Codable {
+            case button
+            case toggle
+            case rotaryDial = "rotary_dial"
+            case slider
+            case unknown
+            public init(from decoder: Decoder) throws {
+                switch "" {
+                case "ignored": self = .button
+                default: self = .unknown
+                }
+            }
+        }
+        """
+        self.assertEqual(
+            vp.parse_swift_string_enum(swift_src, "WidgetType"),
+            {"button", "toggle", "rotary_dial", "slider", "unknown"},
+        )
+
+        dart_src = """
+        enum WidgetType {
+          button('button'),
+          // old('removed'),
+          toggle('toggle'),
+          rotaryDial('rotary_dial'),
+          slider('slider'),
+          unknown('unknown');
+
+          final String wireValue;
+          const WidgetType(this.wireValue);
+        }
+        enum DeckOrientation { portrait, landscape }
+        """
+        self.assertEqual(
+            vp.parse_dart_enum(dart_src, "WidgetType"),
+            {"button", "toggle", "rotary_dial", "slider", "unknown"},
+        )
+        self.assertEqual(
+            vp.parse_dart_enum(dart_src, "DeckOrientation"),
+            {"portrait", "landscape"},
+        )
+
+        # Drift check: removing a case from Dart WidgetType triggers a warning
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(REPO_ROOT / "protocol", root / "protocol")
+            dart_dest = root / "apps" / "mobile" / "lib" / "core" / "protocol" / "deck_models.dart"
+            dart_dest.parent.mkdir(parents=True)
+            dart_dest.write_text(
+                (REPO_ROOT / "apps" / "mobile" / "lib" / "core" / "protocol" / "deck_models.dart")
+                .read_text(encoding="utf-8")
+                .replace("slider('slider'),", "")
+                .replace("slider('slider');", ";"),
+                encoding="utf-8",
+            )
+            profile_schema = json.loads(
+                (root / "protocol" / "schema" / "v1" / "profile.schema.json").read_text(encoding="utf-8")
+            )
+            messages_schema = json.loads(
+                (root / "protocol" / "schema" / "v1" / "messages.schema.json").read_text(encoding="utf-8")
+            )
+            errors: list[str] = []
+            warnings: list[str] = []
+            vp.validate_cross_schema_and_enums(root, profile_schema, messages_schema, errors, warnings)
+            self.assertEqual(errors, [])
+            self.assertTrue(
+                any("enum WidgetType drifted from schema" in w and "slider" in w for w in warnings),
+                warnings,
+            )
+
 
 class ProtocolPostEditHookTests(unittest.TestCase):
     def _run_hook(self, payload: dict, cwd: Path | None = None) -> dict:
@@ -353,6 +635,40 @@ class ProtocolPostEditHookTests(unittest.TestCase):
             out = json.loads(proc.stdout)
             self.assertIn("overwriteResult", out)
             self.assertIn("bogusKey", out["overwriteResult"])
+
+    def test_hook_watches_icon_mapper_and_surfaces_strict_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(REPO_ROOT / "protocol", root / "protocol")
+            shutil.copytree(REPO_ROOT / ".agents", root / ".agents")
+            for rel in (
+                "apps/macos/Sources/MacroDeckCore/Protocol/DeckModels.swift",
+                "apps/macos/Tests/MacroDeckCoreTests/MacroDeckCoreTests.swift",
+                "apps/mobile/lib/core/protocol/deck_models.dart",
+                "apps/mobile/lib/features/deck/widgets/icon_mapper.dart",
+                "apps/mobile/test/widget_test.dart",
+            ):
+                dst = root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(REPO_ROOT / rel, dst)
+
+            icon_mapper = root / "apps" / "mobile" / "lib" / "features" / "deck" / "widgets" / "icon_mapper.dart"
+            icon_mapper.write_text(
+                icon_mapper.read_text(encoding="utf-8").replace("case 'desktopcomputer':", "// removed"),
+                encoding="utf-8",
+            )
+
+            proc = subprocess.run(
+                [sys.executable, str(root / ".agents" / "scripts" / "protocol_post_edit_hook.py")],
+                cwd=root / ".agents",
+                input=json.dumps({"toolCall": {"name": "edit_file", "args": {"TargetFile": str(icon_mapper)}}}),
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            out = json.loads(proc.stdout)
+            self.assertIn("overwriteResult", out)
+            self.assertIn("desktopcomputer", out["overwriteResult"])
 
 
 if __name__ == "__main__":

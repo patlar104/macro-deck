@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Antigravity PostToolUse hook: validates Macro Deck protocol files after edits.
+"""Antigravity PostToolUse hook: validates Macro Deck protocol schemas, fixtures, and Swift/Dart sync.
 
-No-ops immediately ({}) unless the edited/written file is inside <repo>/protocol/
-and the underlying file tool succeeded. On validation failure, surfaces errors via
-PostToolUse overwriteResult; on success, returns {} to leave normal tool output intact.
+No-ops immediately ({}) unless the edited/written file is inside <repo>/protocol/ or one of the
+cross-language protocol mirror/test files, and the underlying file tool succeeded. Runs
+validate_protocol.py with --strict so drift warnings are surfaced immediately via overwriteResult;
+on success, returns {} to leave normal tool output intact.
 """
 
 from __future__ import annotations
@@ -13,6 +14,20 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+WATCHED_CROSS_REPO_FILES = frozenset(
+    {
+        "apps/macos/Sources/MacroDeckCore/Protocol/DeckModels.swift",
+        "apps/macos/Tests/MacroDeckCoreTests/MacroDeckCoreTests.swift",
+        "apps/mobile/lib/core/protocol/deck_models.dart",
+        "apps/mobile/lib/features/deck/widgets/icon_mapper.dart",
+        "apps/mobile/test/widget_test.dart",
+    }
+)
+
+
+def _is_watched(rel_posix: str) -> bool:
+    return rel_posix.startswith("protocol/") or rel_posix in WATCHED_CROSS_REPO_FILES
 
 
 def main() -> int:
@@ -53,8 +68,7 @@ def main() -> int:
         return 0
 
     script_dir = Path(__file__).resolve().parent
-    repo_root = script_dir.parent.parent
-    protocol_dir = (repo_root / "protocol").resolve()
+    repo_root = script_dir.parent.parent.resolve()
 
     target_path = Path(target_raw)
     if not target_path.is_absolute():
@@ -62,9 +76,12 @@ def main() -> int:
         base = Path(cwd) if isinstance(cwd, str) and cwd else repo_root
         target_path = base / target_path
     try:
-        resolved_target = target_path.resolve()
-        resolved_target.relative_to(protocol_dir)
+        rel_path = target_path.resolve().relative_to(repo_root)
     except ValueError:
+        print("{}")
+        return 0
+
+    if not _is_watched(rel_path.as_posix()):
         print("{}")
         return 0
 
@@ -74,7 +91,7 @@ def main() -> int:
         return 0
 
     proc = subprocess.run(
-        [sys.executable, str(validator), "--repo-root", str(repo_root)],
+        [sys.executable, str(validator), "--repo-root", str(repo_root), "--strict"],
         capture_output=True,
         text=True,
         check=False,
@@ -87,7 +104,7 @@ def main() -> int:
     details = (proc.stderr or proc.stdout).strip()
     output = {
         "overwriteResult": (
-            f"File updated ({resolved_target.relative_to(repo_root)}), "
+            f"File updated ({rel_path.as_posix()}), "
             f"but protocol validation failed:\n{details}"
         )
     }

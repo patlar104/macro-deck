@@ -36,7 +36,7 @@ mobile-ios-install-all: mobile-ios-install-prod mobile-ios-install-debug
 
 protocol-check:
 	PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/protocol-sync/scripts/test_validate_protocol.py
-	python3 .agents/skills/protocol-sync/scripts/validate_protocol.py
+	python3 .agents/skills/protocol-sync/scripts/validate_protocol.py --strict
 	@if command -v check-jsonschema >/dev/null 2>&1; then \
 		check-jsonschema --check-metaschema protocol/schema/v1/profile.schema.json protocol/schema/v1/messages.schema.json && \
 		check-jsonschema --schemafile protocol/schema/v1/profile.schema.json protocol/fixtures/*.json; \
