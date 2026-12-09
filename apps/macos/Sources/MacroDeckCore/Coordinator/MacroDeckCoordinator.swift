@@ -141,7 +141,10 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
             hintHost: ipHint,
             port: listeningPort,
             fingerprintHex: tlsIdentity.fingerprintHex,
-            pairingCode: activeCode.code
+            pairingCode: activeCode.code,
+            protocolVersion: server.protocolVersion,
+            minProtocolVersion: server.minProtocolVersion,
+            capabilities: server.supportedCapabilities
         )
         return (uri, activeCode)
     }
@@ -195,9 +198,17 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
     }
 
     public func sendHapticPreview(profile: HapticProfile, intensity: Double = 0.9) {
-        let msg = HapticPreviewMessage(profile: profile, intensity: intensity)
         Task {
-            await server.broadcast(msg)
+            await server.broadcast { client in
+                guard client.negotiatedCapabilities.contains("haptic_preview") else {
+                    return nil as HapticPreviewMessage?
+                }
+                return HapticPreviewMessage(
+                    v: client.negotiatedProtocolVersion,
+                    profile: profile,
+                    intensity: intensity
+                )
+            }
         }
     }
 
@@ -206,14 +217,28 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
     public nonisolated func server(_ server: WebSocketServer, didAuthenticateClient client: ConnectedClientInfo) async {
         let clients = await server.connectedClients()
         let paired = await pairingManager.listDevices()
-        let activateMsg: ProfileActivateMessage? = await MainActor.run {
+        let snapshot: (profile: DeckProfile, activeApp: ActiveAppInfo?, availableProfiles: [ProfileSummary], initialState: [String: WidgetState])? = await MainActor.run {
             self.connectedClients = clients
             self.pairedDevices = paired
             guard let profile = self.activeProfile else { return nil }
-            return self.makeActivateMessage(profile: profile, reason: .initialSync)
+            return (
+                profile: profile.clientSanitized(),
+                activeApp: self.activeApp,
+                availableProfiles: self.profiles.map { $0.summary() },
+                initialState: self.actionRouter.currentInitialState(for: profile)
+            )
         }
-        if let activateMsg {
-            await server.send(activateMsg, toClientId: client.id)
+        if let snapshot {
+            await server.send(toClientId: client.id) { targetClient in
+                Self.tailorActivateMessage(
+                    for: targetClient,
+                    reason: .initialSync,
+                    sanitizedProfile: snapshot.profile,
+                    activeApp: snapshot.activeApp,
+                    availableProfiles: snapshot.availableProfiles,
+                    initialState: snapshot.initialState
+                )
+            }
         }
     }
 
@@ -231,8 +256,15 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
             guard let profile = self.activeProfile else { return }
             let result = self.actionRouter.handle(event: event, in: profile, clientId: clientId)
             if !result.stateUpdates.isEmpty {
-                let patch = StatePatchMessage(updates: result.stateUpdates)
-                Task { await server.broadcast(patch) }
+                let updates = result.stateUpdates
+                Task {
+                    await server.broadcast { client in
+                        guard client.negotiatedCapabilities.contains("live_feedback") else {
+                            return nil as StatePatchMessage?
+                        }
+                        return StatePatchMessage(v: client.negotiatedProtocolVersion, updates: updates)
+                    }
+                }
             }
             if let nextProfileId = result.switchToProfileId,
                let target = self.profiles.first(where: { $0.id == nextProfileId }) {
@@ -275,9 +307,21 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
     }
 
     private func broadcastProfileActivation(_ profile: DeckProfile, reason: ProfileActivateReason) {
-        let msg = makeActivateMessage(profile: profile, reason: reason)
+        let sanitized = profile.clientSanitized()
+        let app = activeApp
+        let available = profiles.map { $0.summary() }
+        let initial = actionRouter.currentInitialState(for: profile)
         Task {
-            await server.broadcast(msg)
+            await server.broadcast { client in
+                Self.tailorActivateMessage(
+                    for: client,
+                    reason: reason,
+                    sanitizedProfile: sanitized,
+                    activeApp: app,
+                    availableProfiles: available,
+                    initialState: initial
+                )
+            }
         }
     }
 
@@ -285,19 +329,46 @@ public final class MacroDeckCoordinator: WebSocketServerDelegate {
         guard let profile = activeProfile else { return }
         let updates = actionRouter.currentInitialState(for: profile)
         guard !updates.isEmpty else { return }
-        let patch = StatePatchMessage(updates: updates)
         Task {
-            await server.broadcast(patch)
+            await server.broadcast { client in
+                guard client.negotiatedCapabilities.contains("live_feedback") else {
+                    return nil as StatePatchMessage?
+                }
+                return StatePatchMessage(v: client.negotiatedProtocolVersion, updates: updates)
+            }
         }
     }
 
-    private func makeActivateMessage(profile: DeckProfile, reason: ProfileActivateReason) -> ProfileActivateMessage {
-        ProfileActivateMessage(
+    private nonisolated static func tailorActivateMessage(
+        for client: ConnectedClientInfo,
+        reason: ProfileActivateReason,
+        sanitizedProfile: DeckProfile,
+        activeApp: ActiveAppInfo?,
+        availableProfiles: [ProfileSummary],
+        initialState: [String: WidgetState]
+    ) -> ProfileActivateMessage {
+        let includeApp = client.negotiatedCapabilities.contains("context_switch")
+        let includeState = client.negotiatedCapabilities.contains("live_feedback")
+        let supportsTolerantGrid = client.negotiatedCapabilities.contains("tolerant_grid")
+
+        var profileForClient = sanitizedProfile
+        var stateForClient = initialState
+        if !supportsTolerantGrid {
+            let filteredWidgets = sanitizedProfile.widgets.filter { $0.type != .unknown }
+            if filteredWidgets.count != sanitizedProfile.widgets.count {
+                let allowedIds = Set(filteredWidgets.map(\.id))
+                profileForClient.widgets = filteredWidgets
+                stateForClient = initialState.filter { allowedIds.contains($0.key) }
+            }
+        }
+
+        return ProfileActivateMessage(
+            v: client.negotiatedProtocolVersion,
             reason: reason,
-            activeApp: activeApp,
-            availableProfiles: profiles.map { $0.summary() },
-            profile: profile.clientSanitized(),
-            initialState: actionRouter.currentInitialState(for: profile)
+            activeApp: includeApp ? activeApp : nil,
+            availableProfiles: availableProfiles,
+            profile: profileForClient,
+            initialState: includeState ? stateForClient : nil
         )
     }
 

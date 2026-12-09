@@ -348,6 +348,8 @@ struct DeckEditorWindow: View {
             defaultLabel = "FADER"
             defaultIcon = "slider.vertical.3"
             config = WidgetConfig(orientation: orientation ?? .vertical, min: 0, max: 1, stepCount: 20, centerDetent: false)
+        case .unknown:
+            return
         }
 
         let newWidget = DeckWidget(
@@ -496,6 +498,17 @@ private struct EditorWidgetTileView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
+                }
+                .padding(6)
+            case .unknown:
+                VStack(spacing: 4) {
+                    Image(systemName: "questionmark.square.dashed")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.secondary)
+                    Text(widget.rawType ?? "unsupported")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 .padding(6)
             }

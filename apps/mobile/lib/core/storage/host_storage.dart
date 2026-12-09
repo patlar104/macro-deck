@@ -27,7 +27,7 @@ class HostStorage {
     final raw = await _storage.read(key: _pairedHostKey);
     if (raw == null || raw.isEmpty) return null;
     try {
-      return PairedHost.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      return PairedHost.tryFromJson(jsonDecode(raw));
     } catch (_) {
       return null;
     }

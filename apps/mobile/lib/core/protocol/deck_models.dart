@@ -1,4 +1,87 @@
 import 'dart:convert';
+import 'dart:math' as math;
+
+// MARK: - Protocol Constants & Safe JSON Accessors
+
+abstract final class MacroDeckProtocol {
+  static const int currentVersion = 1;
+  static const int minSupportedVersion = 1;
+  static const List<String> v1BaselineCapabilities = [
+    'profile_sync',
+    'context_switch',
+    'live_feedback',
+    'macros',
+    'haptic_preview',
+  ];
+  static const List<String> defaultSupportedCapabilities = [
+    'profile_sync',
+    'context_switch',
+    'live_feedback',
+    'macros',
+    'haptic_preview',
+    'tolerant_grid',
+  ];
+
+  /// Shared version-range overlap check used across Bonjour discovery, QR pairing,
+  /// and handshake negotiation.
+  static bool isVersionRangeCompatible({
+    required int localMin,
+    required int localMax,
+    required int remoteMin,
+    required int remoteMax,
+  }) {
+    if (localMin < 1 || localMax < localMin) return false;
+    if (remoteMin < 1 || remoteMax < remoteMin) return false;
+    return localMin <= remoteMax && remoteMin <= localMax;
+  }
+}
+
+String? jsonAsString(dynamic value) => value is String ? value : null;
+
+int? jsonAsInt(dynamic value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  return null;
+}
+
+double? jsonAsDouble(dynamic value) {
+  if (value is double) return value;
+  if (value is num) return value.toDouble();
+  return null;
+}
+
+bool? jsonAsBool(dynamic value) => value is bool ? value : null;
+
+Map<String, dynamic>? jsonAsMap(dynamic value) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is Map) {
+    final result = <String, dynamic>{};
+    value.forEach((key, val) {
+      if (key is String) {
+        result[key] = val;
+      } else if (key != null) {
+        result[key.toString()] = val;
+      }
+    });
+    return result;
+  }
+  return null;
+}
+
+List<dynamic>? jsonAsList(dynamic value) => value is List ? value : null;
+
+List<String>? jsonAsStringList(dynamic value) {
+  final list = jsonAsList(value);
+  if (list == null) return null;
+  final result = <String>[];
+  for (final item in list) {
+    final str = jsonAsString(item);
+    if (str != null && str.isNotEmpty) {
+      result.add(str);
+    }
+  }
+  return result;
+}
 
 // MARK: - Profile & Widget Models (v1 — mirrors protocol/schema/v1/profile.schema.json)
 
@@ -8,15 +91,19 @@ enum WidgetType {
   button('button'),
   toggle('toggle'),
   rotaryDial('rotary_dial'),
-  slider('slider');
+  slider('slider'),
+  unknown('unknown');
 
   final String wireValue;
   const WidgetType(this.wireValue);
 
-  static WidgetType fromWire(String raw) => WidgetType.values.firstWhere(
-    (e) => e.wireValue == raw,
-    orElse: () => WidgetType.button,
-  );
+  static WidgetType fromWire(String? raw) {
+    if (raw == null) return WidgetType.unknown;
+    return WidgetType.values.firstWhere(
+      (e) => e != WidgetType.unknown && e.wireValue == raw,
+      orElse: () => WidgetType.unknown,
+    );
+  }
 }
 
 enum WidgetMaterial {
@@ -71,16 +158,27 @@ class DeckProfile {
   });
 
   factory DeckProfile.fromJson(Map<String, dynamic> json) {
+    final gridMap = jsonAsMap(json['grid']);
+    final rawWidgets = jsonAsList(json['widgets']) ?? const [];
+    final widgets = <DeckWidget>[];
+    for (final raw in rawWidgets) {
+      final wMap = jsonAsMap(raw);
+      if (wMap == null) continue;
+      final widgetId = jsonAsString(wMap['id']);
+      if (widgetId == null || widgetId.isEmpty) continue;
+      widgets.add(DeckWidget.fromJson(wMap));
+    }
+
     return DeckProfile(
-      schemaVersion: (json['schemaVersion'] as String?) ?? '1.0',
-      id: json['id'] as String,
-      name: json['name'] as String,
-      icon: json['icon'] as String?,
-      isDefault: (json['isDefault'] as bool?) ?? false,
-      grid: DeckGridSpec.fromJson(json['grid'] as Map<String, dynamic>),
-      widgets: (json['widgets'] as List<dynamic>? ?? const [])
-          .map((w) => DeckWidget.fromJson(w as Map<String, dynamic>))
-          .toList(),
+      schemaVersion: jsonAsString(json['schemaVersion']) ?? '1.0',
+      id: jsonAsString(json['id']) ?? '',
+      name: jsonAsString(json['name']) ?? '',
+      icon: jsonAsString(json['icon']),
+      isDefault: jsonAsBool(json['isDefault']) ?? false,
+      grid: gridMap != null
+          ? DeckGridSpec.fromJson(gridMap)
+          : const DeckGridSpec(),
+      widgets: widgets,
     );
   }
 
@@ -103,9 +201,9 @@ class ProfileSummary {
   const ProfileSummary({required this.id, required this.name, this.icon});
 
   factory ProfileSummary.fromJson(Map<String, dynamic> json) => ProfileSummary(
-    id: json['id'] as String,
-    name: json['name'] as String,
-    icon: json['icon'] as String?,
+    id: jsonAsString(json['id']) ?? '',
+    name: jsonAsString(json['name']) ?? '',
+    icon: jsonAsString(json['icon']),
   );
 }
 
@@ -121,9 +219,9 @@ class DeckGridSpec {
   });
 
   factory DeckGridSpec.fromJson(Map<String, dynamic> json) => DeckGridSpec(
-    columns: (json['columns'] as num).toInt(),
-    rows: (json['rows'] as num).toInt(),
-    orientation: json['orientation'] == 'landscape'
+    columns: math.max(1, jsonAsInt(json['columns']) ?? 4),
+    rows: math.max(1, jsonAsInt(json['rows']) ?? 6),
+    orientation: jsonAsString(json['orientation']) == 'landscape'
         ? DeckOrientation.landscape
         : DeckOrientation.portrait,
   );
@@ -138,6 +236,7 @@ class DeckGridSpec {
 class DeckWidget {
   final String id;
   final WidgetType type;
+  final String? rawType;
   final int col;
   final int row;
   final int colSpan;
@@ -149,6 +248,7 @@ class DeckWidget {
   const DeckWidget({
     required this.id,
     required this.type,
+    this.rawType,
     required this.col,
     required this.row,
     this.colSpan = 1,
@@ -158,23 +258,36 @@ class DeckWidget {
     this.config = const WidgetConfig(),
   });
 
-  factory DeckWidget.fromJson(Map<String, dynamic> json) => DeckWidget(
-    id: json['id'] as String,
-    type: WidgetType.fromWire(json['type'] as String),
-    col: (json['col'] as num).toInt(),
-    row: (json['row'] as num).toInt(),
-    colSpan: (json['colSpan'] as num?)?.toInt() ?? 1,
-    rowSpan: (json['rowSpan'] as num?)?.toInt() ?? 1,
-    style: WidgetStyle.fromJson(json['style'] as Map<String, dynamic>),
-    haptic: HapticSpec.fromJson(json['haptic'] as Map<String, dynamic>),
-    config: json['config'] != null
-        ? WidgetConfig.fromJson(json['config'] as Map<String, dynamic>)
-        : const WidgetConfig(),
-  );
+  factory DeckWidget.fromJson(Map<String, dynamic> json) {
+    final wireType = jsonAsString(json['type']);
+    final parsedType = WidgetType.fromWire(wireType);
+    final styleMap = jsonAsMap(json['style']);
+    final hapticMap = jsonAsMap(json['haptic']);
+    final configMap = jsonAsMap(json['config']);
+
+    return DeckWidget(
+      id: jsonAsString(json['id']) ?? '',
+      type: parsedType,
+      rawType: parsedType == WidgetType.unknown ? wireType : null,
+      col: math.max(0, jsonAsInt(json['col']) ?? 0),
+      row: math.max(0, jsonAsInt(json['row']) ?? 0),
+      colSpan: math.max(1, jsonAsInt(json['colSpan']) ?? 1),
+      rowSpan: math.max(1, jsonAsInt(json['rowSpan']) ?? 1),
+      style: styleMap != null
+          ? WidgetStyle.fromJson(styleMap)
+          : const WidgetStyle(label: ''),
+      haptic: hapticMap != null
+          ? HapticSpec.fromJson(hapticMap)
+          : const HapticSpec(),
+      config: configMap != null
+          ? WidgetConfig.fromJson(configMap)
+          : const WidgetConfig(),
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
-    'type': type.wireValue,
+    'type': rawType ?? type.wireValue,
     'col': col,
     'row': row,
     'colSpan': colSpan,
@@ -201,11 +314,11 @@ class WidgetStyle {
   });
 
   factory WidgetStyle.fromJson(Map<String, dynamic> json) => WidgetStyle(
-    label: (json['label'] as String?) ?? '',
-    sublabel: json['sublabel'] as String?,
-    icon: json['icon'] as String?,
-    accentColor: (json['accentColor'] as String?) ?? '#F59E0B',
-    material: WidgetMaterial.fromWire(json['material'] as String?),
+    label: jsonAsString(json['label']) ?? '',
+    sublabel: jsonAsString(json['sublabel']),
+    icon: jsonAsString(json['icon']),
+    accentColor: jsonAsString(json['accentColor']) ?? '#F59E0B',
+    material: WidgetMaterial.fromWire(jsonAsString(json['material'])),
   );
 
   Map<String, dynamic> toJson() => {
@@ -227,8 +340,8 @@ class HapticSpec {
   });
 
   factory HapticSpec.fromJson(Map<String, dynamic> json) => HapticSpec(
-    profile: HapticProfile.fromWire(json['profile'] as String?),
-    intensity: ((json['intensity'] as num?)?.toDouble() ?? 0.85).clamp(0.0, 1.0),
+    profile: HapticProfile.fromWire(jsonAsString(json['profile'])),
+    intensity: (jsonAsDouble(json['intensity']) ?? 0.85).clamp(0.0, 1.0),
   );
 
   Map<String, dynamic> toJson() => {
@@ -262,20 +375,24 @@ class WidgetConfig {
     this.holdable = false,
   });
 
-  factory WidgetConfig.fromJson(Map<String, dynamic> json) => WidgetConfig(
-    detentsPerRevolution: (json['detentsPerRevolution'] as num?)?.toInt() ?? 24,
-    hasCenterButton: (json['hasCenterButton'] as bool?) ?? true,
-    continuous: (json['continuous'] as bool?) ?? false,
-    orientation: json['orientation'] == 'horizontal'
-        ? SliderOrientation.horizontal
-        : SliderOrientation.vertical,
-    min: (json['min'] as num?)?.toDouble() ?? 0.0,
-    max: (json['max'] as num?)?.toDouble() ?? 1.0,
-    stepCount: (json['stepCount'] as num?)?.toInt() ?? 20,
-    centerDetent: (json['centerDetent'] as bool?) ?? false,
-    stateSource: json['stateSource'] as String?,
-    holdable: (json['holdable'] as bool?) ?? false,
-  );
+  factory WidgetConfig.fromJson(Map<String, dynamic> json) {
+    final rawDetents = jsonAsInt(json['detentsPerRevolution']);
+    final rawStepCount = jsonAsInt(json['stepCount']);
+    return WidgetConfig(
+      detentsPerRevolution: rawDetents == null ? 24 : math.max(6, rawDetents),
+      hasCenterButton: jsonAsBool(json['hasCenterButton']) ?? true,
+      continuous: jsonAsBool(json['continuous']) ?? false,
+      orientation: jsonAsString(json['orientation']) == 'horizontal'
+          ? SliderOrientation.horizontal
+          : SliderOrientation.vertical,
+      min: jsonAsDouble(json['min']) ?? 0.0,
+      max: jsonAsDouble(json['max']) ?? 1.0,
+      stepCount: rawStepCount == null ? 20 : math.max(2, rawStepCount),
+      centerDetent: jsonAsBool(json['centerDetent']) ?? false,
+      stateSource: jsonAsString(json['stateSource']),
+      holdable: jsonAsBool(json['holdable']) ?? false,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'detentsPerRevolution': detentsPerRevolution,
@@ -305,9 +422,9 @@ class ActiveAppInfo {
   });
 
   factory ActiveAppInfo.fromJson(Map<String, dynamic> json) => ActiveAppInfo(
-    bundleId: json['bundleId'] as String,
-    name: json['name'] as String,
-    windowTitle: json['windowTitle'] as String?,
+    bundleId: jsonAsString(json['bundleId']) ?? '',
+    name: jsonAsString(json['name']) ?? '',
+    windowTitle: jsonAsString(json['windowTitle']),
   );
 }
 
@@ -327,11 +444,11 @@ class DeckWidgetState {
   });
 
   factory DeckWidgetState.fromJson(Map<String, dynamic> json) => DeckWidgetState(
-    active: json['active'] as bool?,
-    value: (json['value'] as num?)?.toDouble(),
-    muted: json['muted'] as bool?,
-    label: json['label'] as String?,
-    sublabel: json['sublabel'] as String?,
+    active: jsonAsBool(json['active']),
+    value: jsonAsDouble(json['value']),
+    muted: jsonAsBool(json['muted']),
+    label: jsonAsString(json['label']),
+    sublabel: jsonAsString(json['sublabel']),
   );
 
   DeckWidgetState merge(DeckWidgetState patch) => DeckWidgetState(
@@ -341,6 +458,19 @@ class DeckWidgetState {
     label: patch.label ?? label,
     sublabel: patch.sublabel ?? sublabel,
   );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DeckWidgetState &&
+          active == other.active &&
+          value == other.value &&
+          muted == other.muted &&
+          label == other.label &&
+          sublabel == other.sublabel;
+
+  @override
+  int get hashCode => Object.hash(active, value, muted, label, sublabel);
 }
 
 enum ControlEventKind {
@@ -373,8 +503,10 @@ class ControlEvent {
     int? ts,
   }) : ts = ts ?? DateTime.now().millisecondsSinceEpoch;
 
-  Map<String, dynamic> toJson() => {
-    'v': 1,
+  Map<String, dynamic> toJson({
+    int protocolVersion = MacroDeckProtocol.currentVersion,
+  }) => {
+    'v': protocolVersion,
     'type': 'control.event',
     'widgetId': widgetId,
     'event': event.wireValue,
@@ -389,89 +521,167 @@ sealed class HostMessage {
   const HostMessage();
 
   static HostMessage? decode(String rawJson) {
-    final decoded = jsonDecode(rawJson);
-    if (decoded is! Map<String, dynamic>) return null;
-    if (decoded['v'] != 1) return null;
+    try {
+      final decoded = jsonDecode(rawJson);
+      final map = jsonAsMap(decoded);
+      if (map == null) return null;
 
-    switch (decoded['type']) {
-      case 'auth.paired':
-        return AuthPairedHostMessage(
-          hostId: decoded['hostId'] as String,
-          hostName: decoded['hostName'] as String,
-          deviceToken: decoded['deviceToken'] as String,
-        );
-      case 'auth.ok':
-        return AuthOkHostMessage(
-          hostId: decoded['hostId'] as String,
-          hostName: decoded['hostName'] as String,
-        );
-      case 'auth.error':
-        return AuthErrorHostMessage(
-          code: decoded['code'] as String,
-          message: decoded['message'] as String,
-        );
-      case 'profile.activate':
-        final rawStates = decoded['initialState'] as Map<String, dynamic>?;
-        final initialState = <String, DeckWidgetState>{};
-        rawStates?.forEach((k, v) {
-          if (v is Map<String, dynamic>) {
-            initialState[k] = DeckWidgetState.fromJson(v);
+      final v = jsonAsInt(map['v']);
+      if (v == null || v < 1) return null;
+
+      final type = jsonAsString(map['type']);
+      if (type == null || type.isEmpty) return null;
+
+      switch (type) {
+        case 'auth.paired':
+          final hostId = jsonAsString(map['hostId']);
+          final hostName = jsonAsString(map['hostName']);
+          final deviceToken = jsonAsString(map['deviceToken']);
+          if (hostId == null || hostName == null || deviceToken == null) {
+            return null;
           }
-        });
-        return ProfileActivateHostMessage(
-          reason: (decoded['reason'] as String?) ?? 'initial_sync',
-          activeApp: decoded['activeApp'] != null
-              ? ActiveAppInfo.fromJson(decoded['activeApp'] as Map<String, dynamic>)
-              : null,
-          availableProfiles: (decoded['availableProfiles'] as List<dynamic>? ?? const [])
-              .map((p) => ProfileSummary.fromJson(p as Map<String, dynamic>))
-              .toList(),
-          profile: DeckProfile.fromJson(decoded['profile'] as Map<String, dynamic>),
-          initialState: initialState,
-        );
-      case 'state.patch':
-        final rawUpdates = decoded['updates'] as Map<String, dynamic>? ?? const {};
-        final updates = <String, DeckWidgetState>{};
-        rawUpdates.forEach((k, v) {
-          if (v is Map<String, dynamic>) {
-            updates[k] = DeckWidgetState.fromJson(v);
+          return AuthPairedHostMessage(
+            v: v,
+            hostId: hostId,
+            hostName: hostName,
+            deviceToken: deviceToken,
+            protocolVersion: jsonAsInt(map['protocolVersion']),
+            minProtocolVersion: jsonAsInt(map['minProtocolVersion']),
+            capabilities: jsonAsStringList(map['capabilities']),
+          );
+        case 'auth.ok':
+          final hostId = jsonAsString(map['hostId']);
+          final hostName = jsonAsString(map['hostName']);
+          if (hostId == null || hostName == null) {
+            return null;
           }
-        });
-        return StatePatchHostMessage(updates: updates);
-      case 'haptic.preview':
-        return HapticPreviewHostMessage(
-          profile: HapticProfile.fromWire(decoded['profile'] as String?),
-          intensity: ((decoded['intensity'] as num?)?.toDouble() ?? 0.9).clamp(0.0, 1.0),
-        );
-      case 'pong':
-        return PongHostMessage(ts: (decoded['ts'] as num).toInt());
-      default:
-        return null;
+          return AuthOkHostMessage(
+            v: v,
+            hostId: hostId,
+            hostName: hostName,
+            protocolVersion: jsonAsInt(map['protocolVersion']),
+            minProtocolVersion: jsonAsInt(map['minProtocolVersion']),
+            capabilities: jsonAsStringList(map['capabilities']),
+          );
+        case 'auth.error':
+          return AuthErrorHostMessage(
+            v: v,
+            code: jsonAsString(map['code']) ?? 'unknown',
+            message: jsonAsString(map['message']) ?? 'Authentication error',
+          );
+        case 'profile.activate':
+          final profileMap = jsonAsMap(map['profile']);
+          if (profileMap == null) return null;
+
+          final rawStates = jsonAsMap(map['initialState']);
+          final initialState = <String, DeckWidgetState>{};
+          rawStates?.forEach((k, val) {
+            final stateMap = jsonAsMap(val);
+            if (stateMap != null) {
+              initialState[k] = DeckWidgetState.fromJson(stateMap);
+            }
+          });
+
+          final activeAppMap = jsonAsMap(map['activeApp']);
+          final activeApp = activeAppMap != null
+              ? ActiveAppInfo.fromJson(activeAppMap)
+              : null;
+
+          final rawProfiles = jsonAsList(map['availableProfiles']) ?? const [];
+          final availableProfiles = <ProfileSummary>[];
+          for (final item in rawProfiles) {
+            final pMap = jsonAsMap(item);
+            if (pMap != null) {
+              final summary = ProfileSummary.fromJson(pMap);
+              if (summary.id.isNotEmpty) {
+                availableProfiles.add(summary);
+              }
+            }
+          }
+
+          return ProfileActivateHostMessage(
+            reason: jsonAsString(map['reason']) ?? 'initial_sync',
+            activeApp: activeApp,
+            availableProfiles: availableProfiles,
+            profile: DeckProfile.fromJson(profileMap),
+            initialState: initialState,
+          );
+        case 'state.patch':
+          final rawUpdates = jsonAsMap(map['updates']) ?? const {};
+          final updates = <String, DeckWidgetState>{};
+          rawUpdates.forEach((k, val) {
+            final stateMap = jsonAsMap(val);
+            if (stateMap != null) {
+              updates[k] = DeckWidgetState.fromJson(stateMap);
+            }
+          });
+          return StatePatchHostMessage(updates: updates);
+        case 'haptic.preview':
+          return HapticPreviewHostMessage(
+            profile: HapticProfile.fromWire(jsonAsString(map['profile'])),
+            intensity: (jsonAsDouble(map['intensity']) ?? 0.9).clamp(0.0, 1.0),
+          );
+        case 'pong':
+          final ts = jsonAsInt(map['ts']);
+          if (ts == null) return null;
+          return PongHostMessage(ts: ts);
+        default:
+          return UnknownHostMessage(type);
+      }
+    } catch (_) {
+      return null;
     }
   }
 }
 
 class AuthPairedHostMessage extends HostMessage {
+  final int v;
   final String hostId;
   final String hostName;
   final String deviceToken;
+  final int? protocolVersion;
+  final int? minProtocolVersion;
+  final List<String>? capabilities;
+
   const AuthPairedHostMessage({
+    this.v = 1,
     required this.hostId,
     required this.hostName,
     required this.deviceToken,
+    this.protocolVersion,
+    this.minProtocolVersion,
+    this.capabilities,
   });
 }
 
 class AuthOkHostMessage extends HostMessage {
+  final int v;
   final String hostId;
   final String hostName;
-  const AuthOkHostMessage({required this.hostId, required this.hostName});
+  final int? protocolVersion;
+  final int? minProtocolVersion;
+  final List<String>? capabilities;
+
+  const AuthOkHostMessage({
+    this.v = 1,
+    required this.hostId,
+    required this.hostName,
+    this.protocolVersion,
+    this.minProtocolVersion,
+    this.capabilities,
+  });
 }
 
 class AuthErrorHostMessage extends HostMessage {
+  final int v;
   final String code;
   final String message;
-  const AuthErrorHostMessage({required this.code, required this.message});
+
+  const AuthErrorHostMessage({
+    this.v = 1,
+    required this.code,
+    required this.message,
+  });
 }
 
 class ProfileActivateHostMessage extends HostMessage {
@@ -506,6 +716,11 @@ class PongHostMessage extends HostMessage {
   const PongHostMessage({required this.ts});
 }
 
+class UnknownHostMessage extends HostMessage {
+  final String type;
+  const UnknownHostMessage(this.type);
+}
+
 // MARK: - QR Pairing URI Parser
 
 class PairingPayload {
@@ -515,6 +730,9 @@ class PairingPayload {
   final int hintPort;
   final String fingerprintHex;
   final String pairingCode;
+  final int protocolVersion;
+  final int minProtocolVersion;
+  final List<String>? capabilities;
 
   const PairingPayload({
     required this.hostId,
@@ -523,7 +741,20 @@ class PairingPayload {
     required this.hintPort,
     required this.fingerprintHex,
     required this.pairingCode,
+    this.protocolVersion = MacroDeckProtocol.currentVersion,
+    this.minProtocolVersion = MacroDeckProtocol.minSupportedVersion,
+    this.capabilities,
   });
+
+  bool isProtocolCompatible({
+    int clientMin = MacroDeckProtocol.minSupportedVersion,
+    int clientMax = MacroDeckProtocol.currentVersion,
+  }) => MacroDeckProtocol.isVersionRangeCompatible(
+    localMin: clientMin,
+    localMax: clientMax,
+    remoteMin: minProtocolVersion,
+    remoteMax: protocolVersion,
+  );
 
   static PairingPayload? tryParse(String raw) {
     final uri = Uri.tryParse(raw.trim());
@@ -551,6 +782,17 @@ class PairingPayload {
       return null;
     }
 
+    final pvRaw = int.tryParse(q['pv'] ?? '');
+    final pv = (pvRaw != null && pvRaw >= 1) ? pvRaw : 1;
+    final minvRaw = int.tryParse(q['minv'] ?? '');
+    final minv = (minvRaw != null && minvRaw >= 1) ? minvRaw : 1;
+    final capsRaw = q['caps'];
+    final caps = capsRaw
+        ?.split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+
     return PairingPayload(
       hostId: id,
       bonjourName: bonjour,
@@ -558,6 +800,9 @@ class PairingPayload {
       hintPort: portPart,
       fingerprintHex: fp.toLowerCase(),
       pairingCode: code,
+      protocolVersion: pv,
+      minProtocolVersion: minv,
+      capabilities: caps,
     );
   }
 }

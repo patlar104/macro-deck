@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:bonsoir/bonsoir.dart';
+import '../protocol/deck_models.dart';
 import 'deck_transport.dart';
 
 class DiscoveredMacHost {
@@ -8,6 +9,9 @@ class DiscoveredMacHost {
   final String host;
   final int port;
   final String? fingerprintPrefix;
+  final int protocolVersion;
+  final int minProtocolVersion;
+  final List<String>? capabilities;
 
   const DiscoveredMacHost({
     required this.hostId,
@@ -15,7 +19,20 @@ class DiscoveredMacHost {
     required this.host,
     required this.port,
     this.fingerprintPrefix,
+    this.protocolVersion = MacroDeckProtocol.currentVersion,
+    this.minProtocolVersion = MacroDeckProtocol.minSupportedVersion,
+    this.capabilities,
   });
+
+  bool isProtocolCompatible({
+    int clientMin = MacroDeckProtocol.minSupportedVersion,
+    int clientMax = MacroDeckProtocol.currentVersion,
+  }) => MacroDeckProtocol.isVersionRangeCompatible(
+    localMin: clientMin,
+    localMax: clientMax,
+    remoteMin: minProtocolVersion,
+    remoteMax: protocolVersion,
+  );
 }
 
 /// Discovers `_macrodeck._tcp` services over Bonjour/mDNS and resolves paired Macs
@@ -48,8 +65,8 @@ class BonjourDiscoveryService implements HostEndpointResolver {
       } else if (event is BonsoirDiscoveryServiceUpdatedEvent) {
         _recordResolved(service);
       } else if (event is BonsoirDiscoveryServiceLostEvent) {
-        final id = service.attributes['id'];
-        if (id != null) {
+        final id = service.attributes['id']?.trim();
+        if (id != null && id.isNotEmpty) {
           _hostsById.remove(id);
           _emit();
         }
@@ -60,7 +77,7 @@ class BonjourDiscoveryService implements HostEndpointResolver {
   }
 
   void _recordResolved(BonsoirService service) {
-    final hostId = service.attributes['id'];
+    final hostId = service.attributes['id']?.trim();
     // Prefer IPv4 address when available, falling back to mDNS `.local` hostname or first address
     final ipv4 = service.hostAddresses.cast<String?>().firstWhere(
       (addr) => addr != null && addr.contains('.') && !addr.contains(':'),
@@ -71,12 +88,35 @@ class BonjourDiscoveryService implements HostEndpointResolver {
     if (hostId == null || hostId.isEmpty || host == null || host.isEmpty || port <= 0) {
       return;
     }
+
+    final pvRaw = int.tryParse(
+      (service.attributes['pv'] ?? service.attributes['v'] ?? '').trim(),
+    );
+    final protocolVersion = (pvRaw != null && pvRaw >= 1) ? pvRaw : 1;
+
+    final minvRaw = int.tryParse((service.attributes['minv'] ?? '').trim());
+    final minProtocolVersion =
+        (minvRaw != null && minvRaw >= 1) ? minvRaw : protocolVersion;
+
+    final capsRaw = service.attributes['caps'];
+    final capabilities = capsRaw
+        ?.split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+
+    final fpRaw = service.attributes['fp']?.trim();
+    final fingerprintPrefix = (fpRaw != null && fpRaw.isNotEmpty) ? fpRaw : null;
+
     _hostsById[hostId] = DiscoveredMacHost(
       hostId: hostId,
       bonjourName: service.name,
       host: host,
       port: port,
-      fingerprintPrefix: service.attributes['fp'],
+      fingerprintPrefix: fingerprintPrefix,
+      protocolVersion: protocolVersion,
+      minProtocolVersion: minProtocolVersion,
+      capabilities: capabilities,
     );
     _emit();
   }
@@ -87,18 +127,19 @@ class BonjourDiscoveryService implements HostEndpointResolver {
     }
   }
 
-  @override
-  Future<ResolvedEndpoint?> resolveByHostId(
+  /// Resolves full discovered host metadata strictly by `hostId` (never falling back
+  /// to `bonjourName`, so distinct hosts like Production vs. Debug never cross-match).
+  Future<DiscoveredMacHost?> resolveHostById(
     String hostId, {
     required String bonjourName,
     Duration timeout = const Duration(seconds: 3),
   }) async {
     final cached = _hostsById[hostId];
     if (cached != null) {
-      return ResolvedEndpoint(cached.host, cached.port);
+      return cached;
     }
 
-    final completer = Completer<ResolvedEndpoint?>();
+    final completer = Completer<DiscoveredMacHost?>();
     StreamSubscription<List<DiscoveredMacHost>>? waiter;
 
     try {
@@ -107,9 +148,9 @@ class BonjourDiscoveryService implements HostEndpointResolver {
       }
       waiter = hostsStream.listen((hosts) {
         for (final h in hosts) {
-          if (h.hostId == hostId || h.bonjourName == bonjourName) {
+          if (h.hostId == hostId) {
             if (!completer.isCompleted) {
-              completer.complete(ResolvedEndpoint(h.host, h.port));
+              completer.complete(h);
             }
             return;
           }
@@ -122,6 +163,21 @@ class BonjourDiscoveryService implements HostEndpointResolver {
     } finally {
       await waiter?.cancel();
     }
+  }
+
+  @override
+  Future<ResolvedEndpoint?> resolveByHostId(
+    String hostId, {
+    required String bonjourName,
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    final resolved = await resolveHostById(
+      hostId,
+      bonjourName: bonjourName,
+      timeout: timeout,
+    );
+    if (resolved == null) return null;
+    return ResolvedEndpoint(resolved.host, resolved.port);
   }
 
   Future<void> stopDiscovery() async {

@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/app_flavor.dart';
 import '../../core/protocol/deck_models.dart';
+import '../../core/transport/deck_transport.dart';
 import '../deck/deck_controller.dart';
 
 class SettingsSheet extends ConsumerWidget {
@@ -71,6 +74,25 @@ class SettingsSheet extends ConsumerWidget {
             ),
             if (appState.pairedHost != null) ...[
               const Divider(color: Colors.white12, height: 24),
+              if (appState.transport.status == TransportConnectionStatus.error &&
+                  appState.transport.message != null) ...[
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: const Color(0xFFEF4444).withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Text(
+                    appState.transport.message!,
+                    style: const TextStyle(color: Color(0xFFFCA5A5), fontSize: 11.5),
+                  ),
+                ),
+              ],
               Row(
                 children: [
                   Expanded(
@@ -82,7 +104,7 @@ class SettingsSheet extends ConsumerWidget {
                           style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
                         ),
                         Text(
-                          'TLS Pin: ${appState.pairedHost!.pinnedCertSha256.substring(0, 16)}…',
+                          'TLS Pin: ${appState.pairedHost!.pinnedCertSha256.substring(0, math.min(16, appState.pairedHost!.pinnedCertSha256.length))}…',
                           style: const TextStyle(
                             fontFamily: 'Menlo',
                             fontSize: 10,
@@ -92,13 +114,14 @@ class SettingsSheet extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  TextButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      controller.reconnect();
-                    },
-                    child: const Text('Reconnect'),
-                  ),
+                  if (!appState.transport.errorCode.isFatal)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        controller.reconnect();
+                      },
+                      child: const Text('Reconnect'),
+                    ),
                   TextButton(
                     onPressed: () {
                       Navigator.pop(context);

@@ -1,0 +1,62 @@
+{
+  "description": "Legacy v1 client/host handshake omitting protocolVersion, minProtocolVersion, and capabilities.",
+  "legacyPairingUri": "macrodeck://pair?id=11111111-1111-4111-8111-111111111111&bonjour=Studio%20Mac&hint=192.168.1.10:9443&fp=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef&code=123456",
+  "legacyBonjourTxt": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "v": "1",
+    "fp": "0123456789abcdef"
+  },
+  "authPair": {
+    "v": 1,
+    "type": "auth.pair",
+    "clientId": "legacy-ios-client-1",
+    "deviceName": "iPhone Legacy",
+    "platform": "ios",
+    "pairingCode": "123456"
+  },
+  "expectedAuthPaired": {
+    "v": 1,
+    "type": "auth.paired",
+    "hostId": "11111111-1111-4111-8111-111111111111",
+    "hostName": "Studio Mac",
+    "deviceToken": "fedcba9876543210fedcba9876543210",
+    "protocolVersion": 1,
+    "minProtocolVersion": 1,
+    "capabilities": [
+      "context_switch",
+      "haptic_preview",
+      "live_feedback",
+      "macros",
+      "profile_sync"
+    ]
+  },
+  "authHello": {
+    "v": 1,
+    "type": "auth.hello",
+    "clientId": "legacy-ios-client-1",
+    "deviceName": "iPhone Legacy",
+    "platform": "ios",
+    "deviceToken": "0123456789abcdef0123456789abcdef"
+  },
+  "expectedAuthOk": {
+    "v": 1,
+    "type": "auth.ok",
+    "hostId": "11111111-1111-4111-8111-111111111111",
+    "hostName": "Studio Mac",
+    "protocolVersion": 1,
+    "minProtocolVersion": 1,
+    "capabilities": [
+      "context_switch",
+      "haptic_preview",
+      "live_feedback",
+      "macros",
+      "profile_sync"
+    ]
+  },
+  "legacyHostAuthOk": {
+    "v": 1,
+    "type": "auth.ok",
+    "hostId": "11111111-1111-4111-8111-111111111111",
+    "hostName": "Studio Mac"
+  }
+}

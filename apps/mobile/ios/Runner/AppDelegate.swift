@@ -37,6 +37,7 @@ import UIKit
 /// - `.hapticSharpnessControl` is additive (`-1.0...1.0`), mapped to `0.05...0.50` so
 ///   effective sharpness spans `0.55...1.0` smoothly with angular velocity without clipping.
 final class CoreHapticsPlugin: NSObject {
+  private let queue = DispatchQueue(label: "com.macrodeck.haptics", qos: .userInteractive)
   private var engine: CHHapticEngine?
   private var isEngineStarted = false
 
@@ -75,37 +76,51 @@ final class CoreHapticsPlugin: NSObject {
 
     switch call.method {
     case "warmUp":
-      let ok = warmUp()
-      result(ok)
+      queue.async { [weak self] in
+        let ok = self?.warmUp() ?? false
+        DispatchQueue.main.async {
+          result(ok)
+        }
+      }
 
     case "keyDown":
       let scale = Float((args["intensity"] as? Double) ?? 0.85)
       let isSoft = (args["profile"] as? String) == "soft_tap"
-      playKeyDown(intensityScale: scale, isSoft: isSoft)
       result(nil)
+      queue.async { [weak self] in
+        self?.playKeyDown(intensityScale: scale, isSoft: isSoft)
+      }
 
     case "keyUp":
       let scale = Float((args["intensity"] as? Double) ?? 0.85)
-      playKeyUp(intensityScale: scale)
       result(nil)
+      queue.async { [weak self] in
+        self?.playKeyUp(intensityScale: scale)
+      }
 
     case "dialDetent":
       let velocity = Float((args["velocity"] as? Double) ?? 0.5)
       let scale = Float((args["intensity"] as? Double) ?? 0.9)
       let isAccent = (args["isAccent"] as? Bool) ?? false
-      playDialDetent(velocity: velocity, intensityScale: scale, isAccent: isAccent)
       result(nil)
+      queue.async { [weak self] in
+        self?.playDialDetent(velocity: velocity, intensityScale: scale, isAccent: isAccent)
+      }
 
     case "sliderTick":
       let scale = Float((args["intensity"] as? Double) ?? 0.85)
       let isBoundary = (args["isBoundary"] as? Bool) ?? false
       let isCenter = (args["isCenterDetent"] as? Bool) ?? false
-      playSliderTick(intensityScale: scale, isBoundary: isBoundary, isCenterDetent: isCenter)
       result(nil)
+      queue.async { [weak self] in
+        self?.playSliderTick(intensityScale: scale, isBoundary: isBoundary, isCenterDetent: isCenter)
+      }
 
     case "profileSwitch":
-      playProfileSwitch()
       result(nil)
+      queue.async { [weak self] in
+        self?.playProfileSwitch()
+      }
 
     default:
       result(FlutterMethodNotImplemented)
@@ -124,11 +139,15 @@ final class CoreHapticsPlugin: NSObject {
         eng.playsHapticsOnly = true
         eng.isAutoShutdownEnabled = false
         eng.stoppedHandler = { [weak self] _ in
-          self?.isEngineStarted = false
+          self?.queue.async {
+            self?.isEngineStarted = false
+          }
         }
         eng.resetHandler = { [weak self] in
-          self?.isEngineStarted = false
-          self?.rebuildPlayersAndStart()
+          self?.queue.async {
+            self?.isEngineStarted = false
+            self?.rebuildPlayersAndStart()
+          }
         }
         self.engine = eng
       } catch {
@@ -288,8 +307,9 @@ final class CoreHapticsPlugin: NSObject {
   }
 
   @objc private func handleWillEnterForeground() {
-    if engine != nil {
-      rebuildPlayersAndStart()
+    queue.async { [weak self] in
+      guard let self, self.engine != nil else { return }
+      self.rebuildPlayersAndStart()
     }
   }
 
@@ -297,10 +317,13 @@ final class CoreHapticsPlugin: NSObject {
     guard let info = notification.userInfo,
           let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
           let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
-    if type == .began {
-      isEngineStarted = false
-    } else if type == .ended {
-      rebuildPlayersAndStart()
+    queue.async { [weak self] in
+      guard let self else { return }
+      if type == .began {
+        self.isEngineStarted = false
+      } else if type == .ended {
+        self.rebuildPlayersAndStart()
+      }
     }
   }
 }
