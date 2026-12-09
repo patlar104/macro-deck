@@ -11,19 +11,28 @@ CHECK_JSONSCHEMA_VERSION="0.40.0"
 
 mkdir -p "${LOCAL_BIN}"
 
-# Persist ~/.local/bin on PATH for non-interactive shells that source ~/.bashrc.
-if [[ -f "${HOME}/.bashrc" ]]; then
-  sed -i.bak '/case \$- in/,/esac/d' "${HOME}/.bashrc" 2>/dev/null || true
-  rm -f "${HOME}/.bashrc.bak"
-  grep -qxF 'export PATH="$HOME/.local/bin:$PATH"' "${HOME}/.bashrc" \
-    || echo 'export PATH="$HOME/.local/bin:$PATH"' >> "${HOME}/.bashrc"
+# Persist ~/.local/bin on PATH before any non-interactive early-return guards in ~/.bashrc.
+PATH_EXPORT='export PATH="$HOME/.local/bin:$PATH"'
+if [[ -f "${HOME}/.bashrc" ]] && ! grep -qxF "${PATH_EXPORT}" "${HOME}/.bashrc"; then
+  TMP_BASHRC="$(mktemp "${HOME}/.bashrc.tmp.XXXXXX")"
+  {
+    printf '%s\n' "${PATH_EXPORT}"
+    cat "${HOME}/.bashrc"
+  } > "${TMP_BASHRC}"
+  mv "${TMP_BASHRC}" "${HOME}/.bashrc"
 fi
 export PATH="${LOCAL_BIN}:${PATH}"
 
-# 1. JSON Schema validator (for `make protocol-check`)
+# 1. JSON Schema validator (for `make protocol-check`) in an isolated venv (PEP 668 safe)
 if ! command -v check-jsonschema >/dev/null 2>&1; then
   if command -v python3 >/dev/null 2>&1; then
-    python3 -m pip install --user --quiet "check-jsonschema==${CHECK_JSONSCHEMA_VERSION}"
+    VENV_DIR="${HOME}/.local/share/macro-deck/venvs/check-jsonschema"
+    mkdir -p "$(dirname "${VENV_DIR}")"
+    if [[ ! -x "${VENV_DIR}/bin/check-jsonschema" ]]; then
+      python3 -m venv "${VENV_DIR}"
+      "${VENV_DIR}/bin/pip" install --quiet "check-jsonschema==${CHECK_JSONSCHEMA_VERSION}"
+    fi
+    ln -sfn "${VENV_DIR}/bin/check-jsonschema" "${LOCAL_BIN}/check-jsonschema"
   fi
 fi
 
