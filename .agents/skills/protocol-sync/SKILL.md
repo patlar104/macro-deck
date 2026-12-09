@@ -14,47 +14,49 @@ description: >-
 
 - Profile schema: `protocol/schema/v1/profile.schema.json`
 - Wire message schema: `protocol/schema/v1/messages.schema.json`
-- Keep `"additionalProperties": false` on every object schema so typos and unversioned fields are caught early.
+- Keep `"additionalProperties": false` on strict v1 object schemas so typos and unversioned fields are caught by schema validation; when introducing forward-compatible decoders or negotiated extensions, keep runtime decoders tolerant of unknown fields/values while updating the canonical v1 schemas intentionally.
+- Keep shared enums consistent across schemas (e.g. `haptic.preview.profile` in `messages.schema.json` must match `widget.haptic.profile` in `profile.schema.json`).
 - Preserve the security boundary: server-side `bindings` exist only on host profiles and are never sent over the wire to mobile clients.
+- Remember the distinction between **wire event kinds** (`ControlEventKind`: `press`, `release`, `long_press`, `dial_step`, `center_press`, `center_release`, `slider_change`) and **host profile binding keys** dispatched by `ActionExecutor.swift` (`press`, `release`, `longPress`, `centerPress`, `centerRelease`, `valueChange`, `turnCW`, `turnCCW`).
 
 ## 2. Update Shared Fixtures
 
-- Update existing profiles or add new ones in `protocol/fixtures/*.json`.
-- If you add or rename a fixture file, update the explicit fixture filename lists in **both** test suites:
+- Update existing profiles or add new v1 profiles in `protocol/fixtures/*.json`.
+- If you add or rename a top-level v1 fixture file, update the explicit fixture filename lists in **both** test suites:
   - `apps/macos/Tests/MacroDeckCoreTests/MacroDeckCoreTests.swift` (`expectedFiles`)
   - `apps/mobile/test/widget_test.dart` (the `'decodes all shared JSON fixtures from protocol/fixtures'` test)
+- Compatibility / forward-compat / handshake scenario fixtures live under `protocol/fixtures/compat/*.json`. `validate_protocol.py` checks them for valid JSON syntax and validates embedded known wire-message envelopes against `messages.schema.json` without rejecting intentional future/unknown fields or widgets.
 
 ## 3. Mirror Changes in macOS (`apps/macos`)
 
-- Update Codable/Sendable models in `apps/macos/Sources/MacroDeckCore/Protocol/DeckModels.swift`.
+- Update Codable/Sendable models and enums in `apps/macos/Sources/MacroDeckCore/Protocol/DeckModels.swift` (an optional `case unknown` sentinel is allowed for tolerant forward-compat decoding).
 - Verify `DeckProfile.clientSanitized()` still strips all host-only `bindings` (and any new host-only fields) before sending `profile.activate`.
 - Update downstream consumers as needed:
-  - New action types/fields → `apps/macos/Sources/MacroDeckCore/Actions/ActionExecutor.swift`
+  - New action types/fields or binding keys → `apps/macos/Sources/MacroDeckCore/Actions/ActionExecutor.swift` (and update `VALID_BINDING_KEYS` / `validate_profile_semantics` in `validate_protocol.py` if adding a new binding key or action requirement)
   - New message types/lifecycle events → `apps/macos/Sources/MacroDeckCore/Coordinator/MacroDeckCoordinator.swift`
   - New widget/style/config options → `apps/macos/Sources/MacroDeckApp/Editor/WidgetInspectorView.swift` and `DeckEditorWindow.swift`
 
 ## 4. Mirror Changes in Mobile (`apps/mobile`)
 
-- Update models and `fromJson` / `toJson` codecs in `apps/mobile/lib/core/protocol/deck_models.dart`.
+- Update models, enums, and `fromJson` / `toJson` codecs in `apps/mobile/lib/core/protocol/deck_models.dart` (host-only action enums intentionally stay macOS-only).
 - If any new logical SF-Symbol icon token is used in a fixture or editor preset, map it in `apps/mobile/lib/features/deck/widgets/icon_mapper.dart` (otherwise mobile falls back to `Icons.grid_view_rounded`).
 - Update downstream consumers as needed:
   - New haptic profiles → `apps/mobile/lib/core/haptics/tactile_engine.dart`
   - New wire messages/state patches → `apps/mobile/lib/features/deck/deck_controller.dart` and `apps/mobile/lib/core/transport/tls_websocket_transport.dart`
   - New widget types/configs → `apps/mobile/lib/features/deck/widgets/`
 
-## 5. Update Protocol Documentation
+## 5. Update Protocol Documentation & Validator Tests
 
 - Update `docs/protocol.md` if handshake messages, QR pairing URI parameters, Bonjour TXT keys, or safety invariants changed.
+- If you modify `validate_protocol.py` or `.agents/scripts/protocol_post_edit_hook.py`, update `.agents/skills/protocol-sync/scripts/test_validate_protocol.py` to cover the new behavior.
 
 ## 6. Validate End-to-End
 
-1. Run the fast protocol & fixture validator (checks JSON syntax, `profile.schema.json` rules, grid bounds/overlaps, duplicate widget IDs, fixture test registration, and `icon_mapper.dart` coverage):
+1. Run the canonical protocol check target (runs validator unit tests, `validate_protocol.py --strict` for schemas/fixtures/grid/semantics/Swift-Dart enum sync/icon coverage, and Draft 2020-12 `check-jsonschema` checks when installed):
 
    ```bash
-   python3 .agents/skills/protocol-sync/scripts/validate_protocol.py
+   make protocol-check
    ```
-
-   Pass `--strict` to treat drift warnings (unmapped icon tokens, unregistered fixtures) as failures.
 
 2. Run both platform test suites via the root `Makefile`:
 

@@ -33,7 +33,7 @@ jobs:
       - name: Run protocol validator unit tests & fixture check
         run: |
           PYTHONDONTWRITEBYTECODE=1 python3 .agents/skills/protocol-sync/scripts/test_validate_protocol.py
-          python3 .agents/skills/protocol-sync/scripts/validate_protocol.py
+          python3 .agents/skills/protocol-sync/scripts/validate_protocol.py --strict
 
       - name: Validate JSON Schemas (Draft 2020-12 metaschema + fixtures)
         run: |
