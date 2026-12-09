@@ -1,0 +1,31 @@
+name: Feature Request
+description: Suggest an improvement or new capability for Macro Deck
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Area
+      options:
+        - macOS Companion (apps/macos)
+        - Mobile Controller (apps/mobile)
+        - Protocol / Widgets (protocol/)
+        - Tooling / Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What workflow or limitation would this feature address?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision this working.
+    validations:
+      required: true
