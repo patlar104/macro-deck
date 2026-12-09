@@ -38,6 +38,7 @@ Always use the root `Makefile` targets rather than raw `swift build` / `swift te
 - **Mobile (`apps/mobile`)**: Import `package:material_ui/material_ui.dart` (not `package:flutter/material.dart`) to match the existing app. Trigger local `TactileEngine` haptics immediately (<5ms) before awaiting network I/O.
 - **Protocol Changes**: Whenever editing `protocol/schema/v1/`, `protocol/fixtures/`, wire messages, widget/action types, or haptic profiles, use the `protocol-sync` skill (`.agents/skills/protocol-sync/SKILL.md`) to keep schemas, fixtures, Swift models, Dart models, `icon_mapper.dart`, and both test suites in sync. Note that `MacroDeckCoreTests.swift` and `widget_test.dart` list fixture filenames explicitly.
 - **Docs, Tooling & CI Changes**: Whenever editing `Makefile`, `scripts/`, `docker/`, `docker-compose.ci*.yml`, `.github/workflows/`, `pyproject.toml`, or `.agents/` hooks/scripts/skills, use the `docs-and-tooling-sync` skill (`.agents/skills/docs-and-tooling-sync/SKILL.md`) to keep docs, agent instructions, and CI/Docker configs aligned.
+- **Error & Build Failure Triage**: When commands, tests, builds, or tool calls fail (or hit vague/sandboxed errors), use the `error-triage-protocol` skill (`.agents/skills/error-triage-protocol/SKILL.md`) for evidence-first diagnosis.
 
 ## JSON Schema & Fixture Validation
 

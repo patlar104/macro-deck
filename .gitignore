@@ -24,3 +24,4 @@ __pycache__/
 
 # Local AI session state
 .github/copilot-memories.jsonl
+.claude/settings.local.json

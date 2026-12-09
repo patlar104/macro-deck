@@ -40,6 +40,7 @@ Run `cd apps/mobile && flutter analyze` for analysis without tests. `make protoc
 
 - Treat protocol changes as cross-platform changes. Before editing schemas, fixtures, wire messages, widget/action types, haptic profiles, or logical icon tokens, follow `.agents/skills/protocol-sync/SKILL.md`. Keep the schemas, fixtures, Swift and Dart models, icon mapping, docs, and both test suites aligned; fixture filenames are listed explicitly in the macOS and Flutter tests.
 - When editing `Makefile`, `scripts/`, `docker/`, `.github/workflows/`, `pyproject.toml`, or `.agents/` hooks/scripts/skills, follow `.agents/skills/docs-and-tooling-sync/SKILL.md` so docs, agent instructions, and CI/Docker configs stay aligned.
+- When diagnosing failed commands, tests, builds, or tool calls, follow `.agents/skills/error-triage-protocol/SKILL.md` for evidence-first triage.
 - Preserve the host-only action boundary: `DeckProfile.clientSanitized()` must strip bindings before profile messages are sent. Control events identify widgets and input telemetry only. Release held modifier keys on disconnect, heartbeat timeout, and profile activation.
 - Keep Swift business logic, networking, security, and models in `MacroDeckCore`; keep SwiftUI in `MacroDeckApp`. Maintain Swift 6 `Sendable` correctness.
 - In Flutter UI, import `package:material_ui/material_ui.dart`, not `package:flutter/material.dart`. Trigger local `TactileEngine` feedback immediately before awaiting network work.
