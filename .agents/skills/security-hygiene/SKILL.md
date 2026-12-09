@@ -32,7 +32,14 @@ description: >-
 - Keep `.github/ISSUE_TEMPLATE/config.yml` linking security reports to GitHub Private Vulnerability Reporting (`security/advisories/new`).
 - Keep `.github/dependabot.yml` covering all repo ecosystems (`github-actions`, `pub` in `/apps/mobile`, `swift` in `/apps/macos`, and `docker` in `/docker`).
 
-## 4. Non-Negotiable Macro Deck Security Invariants
+## 4. Non-Destructive Environment Setup (`.agents/environment.json` & `.agents/scripts/setup_env.sh`)
+
+- Keep `.agents/environment.json` as the single source of truth for cloud/local setup instead of leaving temporary out-of-band scripts behind.
+- **Never destructively edit user shell dotfiles**: do not run `sed -i` deletions on `~/.bashrc`, `~/.zshrc`, or `~/.profile`. Prepend required `PATH` exports safely via a `trap`-cleaned atomic temp file so existing `case $- in` guards and user settings stay intact.
+- **Never mutate externally managed Python environments**: install Python CLI tools (like `check-jsonschema`) into an isolated venv (e.g., `~/.local/share/macro-deck/venvs/...`) symlinked into `~/.local/bin`, never `pip install --user` or `--break-system-packages`.
+- **Verify every downloaded binary**: never pipe `curl`/`wget` directly into `sh`/`bash`; pin release versions and verify SHA-256 checksums (`sha256sum` / `shasum -a 256`) before extracting.
+
+## 5. Non-Negotiable Macro Deck Security Invariants
 
 Whenever touching host or mobile security/protocol code, verify all three invariants still hold:
 
@@ -40,7 +47,7 @@ Whenever touching host or mobile security/protocol code, verify all three invari
 2. **Modifier Key Safety**: Client disconnect, heartbeat timeout, and `profile.activate` must release all held modifier keys (`keyUp`).
 3. **TLS Pinning & Pairing**: Host identities use locally generated self-signed ECDSA P-256 certificates (`TLSIdentityManager`) with full 64-character lowercase SHA-256 DER fingerprint pinning (`fp`) and single-use 120s pairing codes.
 
-## 5. Validate Locally Before Pushing
+## 6. Validate Locally Before Pushing
 
 Run the automated security validator and its unit tests:
 
@@ -51,7 +58,7 @@ make protocol-check
 make secrets-check
 ```
 
-## 6. High-Risk PR Review (Optional Read-Only Subagent)
+## 7. High-Risk PR Review (Optional Read-Only Subagent)
 
 Before opening or merging a PR that modifies `.github/workflows/`, `.gitleaks.toml`, `TLSIdentityManager`, `tls_websocket_transport.dart`, or `DeckProfile.clientSanitized()`, delegate a fresh-context audit to a read-only reviewer subagent (e.g. `research` via `invoke_subagent`) with instructions to review `git diff` for:
 

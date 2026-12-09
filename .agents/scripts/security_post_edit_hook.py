@@ -20,6 +20,8 @@ WATCHED_EXACT = {
     ".gitleaks.toml",
     ".github/CODEOWNERS",
     ".github/dependabot.yml",
+    ".agents/environment.json",
+    ".agents/scripts/setup_env.sh",
 }
 WATCHED_PREFIXES = (
     ".github/workflows/",

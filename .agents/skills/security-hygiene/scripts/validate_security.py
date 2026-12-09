@@ -7,6 +7,7 @@ Pure Python 3.12 stdlib validator with optional check-jsonschema integration whe
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -27,6 +28,14 @@ USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*['\"]?([^'\"#\s]+)['\"]?")
 SHA_PINNED_RE = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 WRITE_ALL_RE = re.compile(r"^\s*permissions:\s*write-all\b", re.MULTILINE)
 TOP_LEVEL_PERMS_RE = re.compile(r"^permissions:\s*(?:\n[ \t]+contents:\s*read\b|read-all\b)", re.MULTILINE)
+SED_INPLACE_DOTFILE_RE = re.compile(
+    r"\bsed\b[^\n]*\s-i(?:\S*)?[^\n]*(?:\.(?:bashrc|zshrc|profile|bash_profile))"
+)
+PIP_USER_OR_BREAK_RE = re.compile(r"\bpip3?\b[^\n]*(?:--user\b|--break-system-packages\b)")
+CURL_PIPE_SH_RE = re.compile(r"\b(?:curl|wget)\b[^\n]*\|\s*(?:ba|z)?sh\b")
+DESTRUCTIVE_HOME_OR_GIT_RE = re.compile(
+    r"(?:\brm\s+-[^\n]*r[^\n]*f[^\n]*(?:\s+~(?:\s|$)|\s+['\"]?\$\{?HOME\}?['\"]?(?:\s|$)|\s+/(?:\s|$))|\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-[^\n]*f)"
+)
 BROAD_PATH_ALLOWLIST_PATTERNS = {
     ".*",
     "^.*$",
@@ -206,6 +215,58 @@ def validate_external_schemas(
             errors.append(f"check-jsonschema (vendor.dependabot) failed:\n{detail}")
 
 
+def validate_agent_environment(repo_root: Path, errors: list[str]) -> None:
+    env_json = repo_root / ".agents" / "environment.json"
+    if env_json.is_file():
+        try:
+            data = json.loads(env_json.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            errors.append(f".agents/environment.json: invalid JSON ({exc})")
+        else:
+            if not isinstance(data, dict) or not isinstance(data.get("install"), str) or not data["install"].strip():
+                errors.append(".agents/environment.json: must be a JSON object with a non-empty string 'install'")
+
+    setup_script = repo_root / ".agents" / "scripts" / "setup_env.sh"
+    if not setup_script.is_file():
+        return
+
+    text = setup_script.read_text(encoding="utf-8")
+    code_lines = "\n".join(
+        line for line in text.splitlines() if not line.lstrip().startswith("#")
+    )
+
+    bash = shutil.which("bash")
+    if bash:
+        proc = subprocess.run([bash, "-n", str(setup_script)], capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()
+            errors.append(f".agents/scripts/setup_env.sh: bash syntax error ({detail})")
+
+    if SED_INPLACE_DOTFILE_RE.search(code_lines):
+        errors.append(
+            ".agents/scripts/setup_env.sh: destructive in-place 'sed -i' on user shell dotfiles is forbidden; "
+            "use a non-destructive atomic prepend instead"
+        )
+    if PIP_USER_OR_BREAK_RE.search(code_lines):
+        errors.append(
+            ".agents/scripts/setup_env.sh: 'pip install --user' / '--break-system-packages' mutates externally "
+            "managed Python environments; install into an isolated venv instead"
+        )
+    if CURL_PIPE_SH_RE.search(code_lines):
+        errors.append(
+            ".agents/scripts/setup_env.sh: piping curl/wget directly into sh/bash is forbidden; "
+            "download and verify SHA-256 checksums instead"
+        )
+    if re.search(r"\b(?:curl|wget)\b", code_lines) and not re.search(r"\b(?:sha256sum|shasum)\b", code_lines):
+        errors.append(
+            ".agents/scripts/setup_env.sh: downloaded release artifacts must be verified with sha256sum or shasum"
+        )
+    if DESTRUCTIVE_HOME_OR_GIT_RE.search(code_lines):
+        errors.append(
+            ".agents/scripts/setup_env.sh: destructive home directory wipe or git reset/clean command detected"
+        )
+
+
 def validate_repo(
     repo_root: Path,
     *,
@@ -218,6 +279,7 @@ def validate_repo(
     validate_gitleaks_config(repo_root, errors)
     validate_workflows(repo_root, errors, warnings)
     validate_issue_config(repo_root, errors)
+    validate_agent_environment(repo_root, errors)
     validate_external_schemas(
         repo_root,
         errors,

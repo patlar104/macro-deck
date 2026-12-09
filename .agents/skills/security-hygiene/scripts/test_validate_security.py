@@ -189,6 +189,61 @@ class SecurityPostEditHookTests(unittest.TestCase):
             self.assertIn("overwriteResult", out)
             self.assertIn("must be pinned to a full 40-char commit SHA", out["overwriteResult"])
 
+    def test_setup_env_guardrails_reject_destructive_patterns_and_hook_surfaces_them(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _copy_security_surface(root)
+            shutil.copytree(
+                REPO_ROOT / ".agents" / "skills" / "security-hygiene",
+                root / ".agents" / "skills" / "security-hygiene",
+            )
+            hook_copy = root / ".agents" / "scripts" / "security_post_edit_hook.py"
+            hook_copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(HOOK_PATH, hook_copy)
+
+            env_json = root / ".agents" / "environment.json"
+            env_json.write_text('{"install": "bash .agents/scripts/setup_env.sh"}\n', encoding="utf-8")
+            setup_sh = root / ".agents" / "scripts" / "setup_env.sh"
+            setup_sh.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "# Safe script with checksum verification\n"
+                "curl -fsSL https://example.com/a.tar.gz -o /tmp/a.tar.gz\n"
+                "echo 'abc  /tmp/a.tar.gz' | sha256sum -c -\n",
+                encoding="utf-8",
+            )
+            errors, _ = vs.validate_repo(root, skip_external=True)
+            self.assertEqual(errors, [])
+
+            # Destructive patterns must all be caught
+            setup_sh.write_text(
+                "#!/usr/bin/env bash\n"
+                "sed -i '/case \\$- in/,/esac/d' ~/.bashrc\n"
+                "python3 -m pip install --user check-jsonschema==0.40.0\n"
+                "curl -fsSL https://example.com/install.sh | bash\n"
+                "rm -rf \"$HOME\"\n",
+                encoding="utf-8",
+            )
+            errors, _ = vs.validate_repo(root, skip_external=True)
+            self.assertTrue(any("sed -i" in e for e in errors), errors)
+            self.assertTrue(any("isolated venv" in e for e in errors), errors)
+            self.assertTrue(any("piping curl/wget" in e for e in errors), errors)
+            self.assertTrue(any("sha256sum or shasum" in e for e in errors), errors)
+            self.assertTrue(any("destructive home directory wipe" in e for e in errors), errors)
+
+            # Post-edit hook must fire on .agents/scripts/setup_env.sh and surface the error
+            proc = subprocess.run(
+                [sys.executable, str(hook_copy)],
+                input=json.dumps({"toolCall": {"args": {"TargetFile": str(setup_sh)}}}),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            out = json.loads(proc.stdout)
+            self.assertIn("overwriteResult", out)
+            self.assertIn("sed -i", out["overwriteResult"])
+
 
 if __name__ == "__main__":
     unittest.main()
